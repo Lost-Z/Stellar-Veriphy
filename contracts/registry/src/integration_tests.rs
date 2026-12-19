@@ -217,4 +217,162 @@ mod registry_integration_tests {
             );
         }
     }
+
+    // -----------------------------------------------------------------------
+    // Read-only operations (#1078) — empty registry state
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_read_only_ops_on_empty_registry() {
+        let env = make_env();
+        let (_, client) = setup(&env);
+
+        // No TEE hashes registered yet.
+        let tee = hash(&env, 0xE1);
+        assert!(
+            !client.is_tee_hash_approved(&tee),
+            "empty registry must report no approved TEE hashes"
+        );
+
+        // No providers registered yet.
+        let provider_key = hash(&env, 0xE2);
+        assert!(
+            !client.is_provider(&provider_key),
+            "empty registry must report no registered providers"
+        );
+        assert!(
+            !client.is_blacklisted(&provider_key),
+            "empty registry must report no blacklisted providers"
+        );
+        assert!(
+            client.try_is_provider_authorized(&provider_key).is_err(),
+            "unknown provider must not be authorized"
+        );
+
+        // No applications registered yet.
+        let app_id = 1u32;
+        assert!(
+            client.try_get_application(&app_id).is_err(),
+            "empty registry must not return an application record"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Read-only operations (#1078) — populated registry state
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_read_only_ops_on_populated_registry() {
+        let env = make_env();
+        let (_, client) = setup(&env);
+
+        // Approved TEE hash.
+        let tee = hash(&env, 0x11);
+        client.add_tee_hash(&tee);
+        assert!(
+            client.is_tee_hash_approved(&tee),
+            "approved TEE hash must be reported as approved"
+        );
+
+        // Registered provider.
+        let provider_key = hash(&env, 0x22);
+        client.add_provider(&provider_key);
+        assert!(
+            client.is_provider(&provider_key),
+            "registered provider must be reported as registered"
+        );
+        assert!(
+            client.is_provider_authorized(&provider_key),
+            "registered provider must be authorized"
+        );
+        assert!(
+            !client.is_blacklisted(&provider_key),
+            "registered provider must not be blacklisted"
+        );
+
+        // Approved application with tier assignment.
+        let app_id = 7u32;
+        let owner = Address::generate(&env);
+        client.register_application(&app_id, &owner, &provider_key, &tee);
+        client.approve_application(&app_id);
+
+        let app = client
+            .get_application(&app_id)
+            .expect("approved application must be readable");
+        assert_eq!(app.id, app_id, "application id must round-trip");
+        assert_eq!(
+            app.owner, owner,
+            "application owner must round-trip"
+        );
+        assert_eq!(
+            app.provider_key, provider_key,
+            "application provider key must round-trip"
+        );
+        assert_eq!(
+            app.tee_hash, tee,
+            "application TEE hash must round-trip"
+        );
+        assert!(
+            app.approved,
+            "approved application must report approved == true"
+        );
+        assert_eq!(
+            app.tier,
+            client.get_application_tier(&app_id),
+            "tier read must match the stored application tier"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Read-only operations (#1078) — unavailable records
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_read_only_ops_for_unavailable_records() {
+        let env = make_env();
+        let (_, client) = setup(&env);
+
+        // Unknown provider key.
+        let unknown_provider = hash(&env, 0x99);
+        assert!(
+            !client.is_provider(&unknown_provider),
+            "unknown provider key must not be registered"
+        );
+        assert!(
+            client.try_is_provider_authorized(&unknown_provider).is_err(),
+            "unknown provider key must not be authorized"
+        );
+
+        // Unknown application id.
+        let unknown_app = 4242u32;
+        assert!(
+            client.try_get_application(&unknown_app).is_err(),
+            "unknown application id must not resolve to a record"
+        );
+
+        // Blacklisted provider.
+        let blacklisted = hash(&env, 0x77);
+        client.add_provider(&blacklisted);
+        client.blacklist_provider(&blacklisted, &1u32);
+        assert!(
+            client.is_blacklisted(&blacklisted),
+            "blacklisted provider must be reported as blacklisted"
+        );
+        assert!(
+            client.try_is_provider_authorized(&blacklisted).is_err(),
+            "blacklisted provider must not be authorized"
+        );
+
+        // Expired TEE hash.
+        let expired = hash(&env, 0x88);
+        client.add_tee_hash(&expired);
+        assert!(client.is_tee_hash_approved(&expired));
+        env.ledger().with_mut(|l| {
+            l.timestamp += 16_000_000; // > 180 days
+        });
+        assert!(
+            !client.is_tee_hash_approved(&expired),
+            "expired TEE hash must not be reported as approved"
+        );
+    }
 }

@@ -11,6 +11,7 @@
 - [Checking a file against its provenance record](#checking-a-file-against-its-provenance-record)
 - [Verification confidence score](#verification-confidence-score)
 - [Viewing a certificate](#viewing-a-certificate)
+- [Contract transaction states](#contract-transaction-states)
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
 
@@ -169,7 +170,7 @@ New to certificates? Read [What a certificate proves (and what it does not)](cer
 Open any item from **Explore** or navigate to `/certificate?id=<ID>`:
 
 - **Verification confidence** — the score panel with its expandable per-factor breakdown (click **Why this score?**).
-- **History** — every step from manifest creation to certificate minting, with Stellar transaction hashes for on-chain events.
+- **History** — every step from manifest creation to certificate minting, with Stellar transaction hashes for on-chain events. Transaction hashes may show a status of pending, confirmed, failed, or replaced — see [Contract transaction states](#contract-transaction-states) for what each means and what to do next.
 - **Provenance** — creator address, creation time, and any origin details they supplied. Fields left blank are shown as "Not provided".
 - **Certificate** — the on-chain certificate ID, storage reference, and the hashes you can use to verify the record independently.
 - **Actions** — view on StellarExpert, generate a shareable verification code, verify authenticity.
@@ -187,6 +188,21 @@ stellar contract invoke \
 ```
 
 This returns the full `ProvenanceCert` struct directly from the contract. See [docs/deployment.md](deployment.md) for deployed contract IDs.
+
+---
+
+## Contract transaction states
+
+When you submit content or interact with a StellarVeriphy contract, the transaction goes through a lifecycle before it is final. The **History** panel on a certificate, and any transaction hash shown in the app, reports one of four states. Read the state before acting on a transaction hash.
+
+| State | What it means | What to expect | Recommended action |
+|---|---|---|---|
+| **Pending** | The transaction has been submitted to the network but is not yet included in a ledger. It is **not final** — it may still succeed, fail, or be replaced. | The hash exists and can be looked up, but the result is not yet known. The certificate or record may not reflect the change yet. | Wait and refresh. Do not treat the transaction as complete, and do not resubmit while it is pending. |
+| **Confirmed** | The transaction was included in a ledger and its result is final. | The contract state (for example, a minted certificate) is now recorded on-chain and can be verified with the CLI or an explorer. | No action needed. Use the transaction hash as evidence of the on-chain event. |
+| **Failed** | The transaction was included in a ledger but the contract call returned an error, so no state change was applied. | No certificate or record change was made. The failure reason is shown where available. | Read the reason, fix the cause (for example, invalid metadata or a rejected signature), and submit a new transaction. |
+| **Replaced** | The transaction was superseded by another transaction from the same account (for example, a higher-fee retry or a different submission with the same sequence number). | The original hash will never confirm. Only the replacing transaction can change contract state. | Check the replacing transaction's hash and status. Do not rely on the replaced hash as proof of anything. |
+
+> **Important:** A **pending** transaction is not final. It can still fail or be replaced, so never present or share a pending transaction as proof that a certificate was issued. If a transaction's status is unknown (for example, the page cannot reach the network), **do not resubmit it** — resubmitting can create a duplicate transaction or replace the one already in flight. Wait, refresh, and confirm the status first.
 
 ---
 

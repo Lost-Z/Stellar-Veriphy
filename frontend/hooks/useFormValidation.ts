@@ -19,6 +19,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { FormInputState } from "@/components/ui/FormInput";
+import { validationMessages } from "@/lib/validationMessages";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -47,6 +48,10 @@ type FieldProps = {
   errorText: string | undefined;
   successText: string | undefined;
   helperText: string | undefined;
+  /** True when the field currently has a visible validation error. */
+  "aria-invalid": boolean;
+  /** Id of the element describing this field (error, success, or helper text). */
+  "aria-describedby": string | undefined;
   onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   onBlur: () => void;
 };
@@ -111,12 +116,31 @@ export function useFormValidation<T extends string>(rules: FormRules<T>) {
       const hasError = field.touched && field.error !== null;
       const hasSuccess = field.touched && field.error === null && field.value.length > 0;
 
+      const errorText = hasError
+        ? (field.error ?? validationMessages.genericError)
+        : undefined;
+      const successText = hasSuccess
+        ? (rule.successText ?? validationMessages.success)
+        : undefined;
+      const helperText = !hasError && !hasSuccess ? rule.helperText : undefined;
+
+      // Associate the visible message with the input for assistive technology.
+      const describedById = errorText
+        ? `${name}-error`
+        : successText
+          ? `${name}-success`
+          : helperText
+            ? `${name}-helper`
+            : undefined;
+
       return {
         value: field.value,
         state: hasError ? "error" : hasSuccess ? "success" : "default",
-        errorText: hasError ? field.error ?? undefined : undefined,
-        successText: hasSuccess ? (rule.successText ?? "Looks good!") : undefined,
-        helperText: !hasError && !hasSuccess ? rule.helperText : undefined,
+        errorText,
+        successText,
+        helperText,
+        "aria-invalid": hasError,
+        "aria-describedby": describedById,
         onChange: handleChange(name),
         onBlur: handleBlur(name),
       };

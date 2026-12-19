@@ -1669,4 +1669,449 @@ mod tests {
         let page_b = client.get_certificates_by_creator(&owner_b, &0, &10);
         assert_eq!(page_b.len(), 10);
     }
+
+    // --- Issue #1073 --- Contract boundary-value tests
+
+    #[cfg(test)]
+    mod boundary_value_tests {
+        use super::*;
+
+        fn setup(env: &Env) -> (ProvenanceContractClient<'_>, soroban_sdk::Address) {
+            env.mock_all_auths();
+            let cid = env.register_contract(None, ProvenanceContract);
+            let client = ProvenanceContractClient::new(env, &cid);
+            let oracle = soroban_sdk::Address::generate(env);
+            client.initialize(&oracle);
+            (client, oracle)
+        }
+
+        fn repeat(env: &Env, ch: &str, len: usize) -> String {
+            let mut out = std::string::String::new();
+            for _ in 0..len {
+                out.push_str(ch);
+            }
+            String::from_str(env, &out)
+        }
+
+        // --- MAX_BATCH_SIZE boundary ---
+
+        #[test]
+        fn test_boundary_batch_size_at_max_is_accepted() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let mut storage_refs = soroban_sdk::Vec::new(&env);
+            let mut manifest_hashes = soroban_sdk::Vec::new(&env);
+            let mut attestation_hashes = soroban_sdk::Vec::new(&env);
+            for i in 0..50u32 {
+                let suffix = i.to_string();
+                storage_refs.push_back(s(&env, &format!("bnd-sid-{}", suffix)));
+                manifest_hashes.push_back(s(&env, &format!("bnd-manifest-{}", suffix)));
+                attestation_hashes.push_back(s(&env, &format!("bnd-att-{}", suffix)));
+            }
+
+            let ids = client.mint_batch(&storage_refs, &manifest_hashes, &attestation_hashes, &owner);
+            assert_eq!(
+                ids.len(),
+                50,
+                "MAX_BATCH_SIZE boundary: batch of exactly 50 must be accepted"
+            );
+        }
+
+        #[test]
+        fn test_boundary_batch_size_above_max_is_rejected() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let mut storage_refs = soroban_sdk::Vec::new(&env);
+            let mut manifest_hashes = soroban_sdk::Vec::new(&env);
+            let mut attestation_hashes = soroban_sdk::Vec::new(&env);
+            for i in 0..51u32 {
+                let suffix = i.to_string();
+                storage_refs.push_back(s(&env, &format!("bnd-sid-{}", suffix)));
+                manifest_hashes.push_back(s(&env, &format!("bnd-manifest-{}", suffix)));
+                attestation_hashes.push_back(s(&env, &format!("bnd-att-{}", suffix)));
+            }
+
+            let err = client
+                .try_mint_batch(&storage_refs, &manifest_hashes, &attestation_hashes, &owner)
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::BatchSizeExceeded,
+                "MAX_BATCH_SIZE boundary: batch of 51 must fail with BatchSizeExceeded"
+            );
+        }
+
+        // --- String length boundaries ---
+
+        #[test]
+        fn test_boundary_storage_ref_length() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let max_ref = repeat(&env, "a", 256);
+            let id = client.mint(
+                &max_ref,
+                &s(&env, "bnd-mhash-ref"),
+                &s(&env, "bnd-ahash-ref"),
+                &owner,
+            );
+            assert_eq!(
+                client.get_certificate(&id).storage_ref,
+                max_ref,
+                "storage_ref length boundary: exactly 256 chars must be accepted"
+            );
+
+            let too_long = repeat(&env, "a", 257);
+            let err = client
+                .try_mint(
+                    &too_long,
+                    &s(&env, "bnd-mhash-ref2"),
+                    &s(&env, "bnd-ahash-ref2"),
+                    &owner,
+                )
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::InvalidInput,
+                "storage_ref length boundary: 257 chars must fail with InvalidInput"
+            );
+        }
+
+        #[test]
+        fn test_boundary_manifest_hash_length() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let max_hash = repeat(&env, "m", 256);
+            let id = client.mint(
+                &s(&env, "bnd-sid-mhash"),
+                &max_hash,
+                &s(&env, "bnd-ahash-mhash"),
+                &owner,
+            );
+            assert_eq!(
+                client.get_certificate(&id).manifest_hash,
+                max_hash,
+                "manifest_hash length boundary: exactly 256 chars must be accepted"
+            );
+
+            let too_long = repeat(&env, "m", 257);
+            let err = client
+                .try_mint(
+                    &s(&env, "bnd-sid-mhash2"),
+                    &too_long,
+                    &s(&env, "bnd-ahash-mhash2"),
+                    &owner,
+                )
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::InvalidInput,
+                "manifest_hash length boundary: 257 chars must fail with InvalidInput"
+            );
+        }
+
+        #[test]
+        fn test_boundary_attestation_hash_length() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let max_hash = repeat(&env, "t", 256);
+            let id = client.mint(
+                &s(&env, "bnd-sid-ahash"),
+                &s(&env, "bnd-mhash-ahash"),
+                &max_hash,
+                &owner,
+            );
+            assert_eq!(
+                client.get_certificate(&id).attestation_hash,
+                max_hash,
+                "attestation_hash length boundary: exactly 256 chars must be accepted"
+            );
+
+            let too_long = repeat(&env, "t", 257);
+            let err = client
+                .try_mint(
+                    &s(&env, "bnd-sid-ahash2"),
+                    &s(&env, "bnd-mhash-ahash2"),
+                    &too_long,
+                    &owner,
+                )
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::InvalidInput,
+                "attestation_hash length boundary: 257 chars must fail with InvalidInput"
+            );
+        }
+
+        // --- Certificate ID boundaries ---
+
+        #[test]
+        fn test_boundary_certificate_id_zero_and_first_valid() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let err = client
+                .try_get_certificate(&0u64)
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::CertificateNotFound,
+                "certificate id boundary: id 0 is below the first valid id and must be CertificateNotFound"
+            );
+
+            let first = client.mint(
+                &s(&env, "bnd-sid-id"),
+                &s(&env, "bnd-mhash-id"),
+                &s(&env, "bnd-ahash-id"),
+                &owner,
+            );
+            assert_eq!(
+                first, 1,
+                "certificate id boundary: first minted id must be 1"
+            );
+            assert_eq!(
+                client.get_certificate(&first).storage_ref,
+                s(&env, "bnd-sid-id"),
+                "certificate id boundary: id 1 must be retrievable"
+            );
+        }
+
+        #[test]
+        fn test_boundary_certificate_id_above_last_is_not_found() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let last = client.mint(
+                &s(&env, "bnd-sid-id2"),
+                &s(&env, "bnd-mhash-id2"),
+                &s(&env, "bnd-ahash-id2"),
+                &owner,
+            );
+            assert_eq!(
+                client.get_certificate(&last).storage_ref,
+                s(&env, "bnd-sid-id2"),
+                "certificate id boundary: last minted id must be retrievable"
+            );
+
+            let err = client
+                .try_get_certificate(&(last + 1))
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::CertificateNotFound,
+                "certificate id boundary: id immediately above last minted must be CertificateNotFound"
+            );
+        }
+
+        // --- Pagination boundaries ---
+
+        #[test]
+        fn test_boundary_pagination_offset_and_limit() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            for i in 0..3u32 {
+                let suffix = i.to_string();
+                client.mint(
+                    &s(&env, &format!("bnd-page-sid-{}", suffix)),
+                    &s(&env, &format!("bnd-page-mhash-{}", suffix)),
+                    &s(&env, &format!("bnd-page-ahash-{}", suffix)),
+                    &owner,
+                );
+            }
+
+            let all = client.get_certificates_by_creator(&owner, &0, &3);
+            assert_eq!(
+                all.len(),
+                3,
+                "pagination boundary: limit equal to result count must return all 3"
+            );
+
+            let empty = client.get_certificates_by_creator(&owner, &3, &10);
+            assert_eq!(
+                empty.len(),
+                0,
+                "pagination boundary: offset equal to result count must return empty page"
+            );
+        }
+
+        // --- Expiration boundaries ---
+
+        #[test]
+        fn test_boundary_expiration_must_be_strictly_future() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            env.ledger().with_mut(|li| li.timestamp = 1_700_010_000);
+            let id = client.mint(
+                &s(&env, "bnd-sid-exp"),
+                &s(&env, "bnd-mhash-exp"),
+                &s(&env, "bnd-ahash-exp"),
+                &owner,
+            );
+
+            let now = env.ledger().timestamp();
+            let err = client
+                .try_set_expiration(&id, &Some(now))
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::InvalidExpiration,
+                "expiration boundary: expiration equal to current time must fail with InvalidExpiration"
+            );
+
+            client.set_expiration(&id, &Some(now + 1));
+            assert!(
+                !client.is_certificate_expired(&id),
+                "expiration boundary: expiration one second in the future must be accepted and not expired"
+            );
+        }
+
+        // --- Verification level state transitions ---
+
+        #[test]
+        fn test_boundary_verification_level_transitions() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let id = client.mint(
+                &s(&env, "bnd-sid-lvl"),
+                &s(&env, "bnd-mhash-lvl"),
+                &s(&env, "bnd-ahash-lvl"),
+                &owner,
+            );
+            assert_eq!(
+                client.get_verification_level(&id),
+                VerificationLevel::Standard,
+                "verification level boundary: default level must be Standard"
+            );
+
+            client.set_verification_level(&id, &VerificationLevel::Basic);
+            assert_eq!(
+                client.get_verification_level(&id),
+                VerificationLevel::Basic,
+                "verification level boundary: transition to Basic must succeed"
+            );
+
+            client.set_verification_level(&id, &VerificationLevel::Enterprise);
+            assert_eq!(
+                client.get_verification_level(&id),
+                VerificationLevel::Enterprise,
+                "verification level boundary: transition to Enterprise must succeed"
+            );
+
+            client.set_verification_level(&id, &VerificationLevel::Premium);
+            assert_eq!(
+                client.get_verification_level(&id),
+                VerificationLevel::Premium,
+                "verification level boundary: transition to Premium must succeed"
+            );
+
+            let err = client
+                .try_set_verification_level(&999u64, &VerificationLevel::Premium)
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::CertificateNotFound,
+                "verification level boundary: setting level on nonexistent certificate must fail with CertificateNotFound"
+            );
+        }
+
+        // --- Revocation state transitions ---
+
+        #[test]
+        fn test_boundary_revocation_state_transitions() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+
+            let id = client.mint(
+                &s(&env, "bnd-sid-rev"),
+                &s(&env, "bnd-mhash-rev"),
+                &s(&env, "bnd-ahash-rev"),
+                &owner,
+            );
+            assert!(
+                !client.is_certificate_revoked(&id),
+                "revocation boundary: freshly minted certificate must not be revoked"
+            );
+
+            client.revoke_certificate(&id, &RevocationReason::CreatorRequest);
+            assert!(
+                client.is_certificate_revoked(&id),
+                "revocation boundary: certificate must be revoked after revoke_certificate"
+            );
+            assert_eq!(
+                client.get_certificate(&id).revocation_reason,
+                RevocationReason::CreatorRequest,
+                "revocation boundary: revocation reason must be recorded"
+            );
+
+            // Revoking an already-revoked certificate is rejected.
+            let err = client
+                .try_revoke_certificate(&id, &RevocationReason::FraudulentContent)
+                .unwrap_err()
+                .unwrap();
+            assert_eq!(
+                err,
+                ProvenanceError::AlreadyRevoked,
+                "revocation boundary: revoking an already-revoked certificate must fail with AlreadyRevoked"
+            );
+        }
+
+        // --- Endorsement count boundaries ---
+
+        #[test]
+        fn test_boundary_endorsement_count_zero_and_one() {
+            let env = Env::default();
+            let (client, _) = setup(&env);
+            let owner = soroban_sdk::Address::generate(&env);
+            let endorser = soroban_sdk::Address::generate(&env);
+
+            let id = client.mint(
+                &s(&env, "bnd-sid-end"),
+                &s(&env, "bnd-mhash-end"),
+                &s(&env, "bnd-ahash-end"),
+                &owner,
+            );
+            assert_eq!(
+                client.get_endorsement_count(&id),
+                0,
+                "endorsement boundary: new certificate must have 0 endorsements"
+            );
+
+            assert_eq!(
+                client.endorse_certificate(&id, &endorser),
+                1,
+                "endorsement boundary: first endorsement must yield count 1"
+            );
+            assert_eq!(
+                client.remove_endorsement(&id, &endorser),
+                0,
+                "endorsement boundary: removing the only endorsement must yield count 0"
+            );
+        }
+    }
 }
