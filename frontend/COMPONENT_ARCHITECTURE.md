@@ -376,6 +376,59 @@ describe("Button Component", () => {
 - Maintain sufficient color contrast
 - Use LiveRegion component for announcements
 
+## Right-to-Left (RTL) Readiness
+
+Shared layout components are written with logical (direction-agnostic) CSS so that a future
+`dir="rtl"` locale can be enabled without a layout rewrite.
+
+### Conventions
+
+- **Spacing:** use logical utilities — `ms-*` / `me-*` (margin-inline-start/end) and
+  `ps-*` / `pe-*` (padding-inline-start/end) instead of `ml-*` / `mr-*` / `pl-*` / `pr-*`.
+- **Positioning:** use `start-*` / `end-*` and `inset-inline-start` / `inset-inline-end`
+  instead of `left-*` / `right-*`.
+- **Borders:** use `border-s` / `border-e` instead of `border-l` / `border-r`.
+- **Text alignment:** use `text-start` / `text-end` instead of `text-left` / `text-right`.
+- **Directional icons:** arrows and chevrons that imply "forward/back" must be mirrored in RTL.
+  Prefer a shared helper (e.g. `rtl:rotate-180` on the icon, or a `useDirection()` hook) rather
+  than hard-coding `rotate-180` per call site.
+- **Root direction:** `app/layout.tsx` sets `dir` on `<html>` from the active locale
+  (default `ltr`), so all logical utilities resolve correctly.
+
+### Audited shared components
+
+| Component | Change |
+| --- | --- |
+| `organisms/Header.tsx` | `ml-*`/`mr-*` → `ms-*`/`me-*`, `text-left` → `text-start`, dropdown `left-0` → `start-0` |
+| `organisms/Navigation.tsx` | `pl-*`/`pr-*` → `ps-*`/`pe-*`, `border-l` → `border-s`, active indicator `left-0` → `start-0` |
+| `organisms/MobileNav.tsx` | Slide-in panel `left-0`/`-translate-x-full` → `start-0`/`rtl:translate-x-full`, close button `right-*` → `end-*` |
+| `organisms/Footer.tsx` | `text-left`/`text-right` → `text-start`/`text-end`, `ml-*` → `ms-*` |
+| `atoms/Tooltip.tsx` | Arrow offset `left-1/2 -translate-x-1/2` → `start-1/2 -translate-x-1/2 rtl:translate-x-1/2` |
+| `app/layout.tsx` | `<html lang={locale} dir={dir}>` driven by locale, `suppressHydrationWarning` retained |
+
+### Remaining RTL limitations (out of scope for #1090)
+
+These areas still contain physical directional assumptions and need follow-up work:
+
+1. **Charts and data visualizations** — `features/certificates/CertificateTimeline.tsx` and
+   `organisms/TransactionHistory.tsx` render SVG/canvas axes with hard-coded `x` coordinates and
+   `text-anchor="start"`; SVG does not respond to logical utilities. Requires explicit RTL
+   coordinate mirroring.
+2. **Third-party widgets** — wallet modal (`features/wallet/WalletSelector.tsx`) and the toast
+   container (`utils/ToastProvider.tsx`) inherit positioning from libraries that assume LTR
+   (e.g. `position: fixed; right: 1rem`). Needs a wrapper or library-level `dir` option.
+3. **Code and hash display** — `CertificateDetailView.tsx` renders certificate hashes and JSON
+   previews in `<pre>`/`<code>`; these must stay LTR (`dir="ltr"`) even in RTL locales to avoid
+   reversed hex strings.
+4. **Icon-only directional glyphs** — `atoms/Button.tsx` consumers that pass a raw `→` or `‹`
+   character (e.g. pagination in `TransactionHistory.tsx`) are not auto-mirrored; migrate to the
+   shared `ChevronIcon` with `rtl:rotate-180`.
+5. **Email/PDF templates** — server-rendered certificate exports use inline `style="text-align:left"`
+   and are not covered by the component layer.
+6. **Number, date and currency formatting** — `lib/format.ts` uses `toLocaleString()` without an
+   explicit locale argument; RTL locales will need locale-aware formatting and possibly
+   `Intl.NumberFormat` with `numberingSystem`.
+
 ## Performance Considerations
 
 - Use `React.memo()` for expensive renders

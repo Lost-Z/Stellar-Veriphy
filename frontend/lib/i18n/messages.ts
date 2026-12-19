@@ -174,6 +174,16 @@ export const messages = {
   "admin.tokens.action.revoke": "Revoke",
   "admin.tokens.action.rotateCompromised": "Compromised: rotate now",
   "admin.tokens.action.endGrace": "End grace & revoke",
+
+  // Shared form validation messages
+  "validation.required": "This field is required.",
+  "validation.invalidEmail": "Enter a valid email address, for example name@example.com.",
+  "validation.invalidSha256": "Enter a 64-character hexadecimal SHA-256 hash.",
+  "validation.amountRequired": "Enter an amount.",
+  "validation.amountInvalid": "Enter a valid amount greater than zero.",
+  "validation.tooShort": "Enter at least {min} characters.",
+  "validation.tooLong": "Enter no more than {max} characters.",
+  "validation.generic": "This value is invalid. Check the format and try again.",
 } as const;
 
 export type MessageKey = keyof typeof messages;
