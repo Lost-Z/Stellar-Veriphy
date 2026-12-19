@@ -10,6 +10,11 @@
  * @module utils/validation
  */
 
+import {
+  VALIDATION_MESSAGES,
+  formatValidationMessage,
+} from "./validation-messages";
+
 // ---------------------------------------------------------------------------
 // SHA-256
 // ---------------------------------------------------------------------------
@@ -52,13 +57,15 @@ export function isValidSHA256(hash: string): boolean {
  */
 export function validateSHA256(hash: string): string | null {
   if (!hash || hash.trim() === "") {
-    return "Hash is required.";
+    return VALIDATION_MESSAGES.hashRequired;
   }
   if (hash.length !== 64) {
-    return `SHA-256 hash must be exactly 64 hex characters (got ${hash.length}).`;
+    return formatValidationMessage(VALIDATION_MESSAGES.hashLength, {
+      length: hash.length,
+    });
   }
   if (!/^[a-fA-F0-9]{64}$/.test(hash)) {
-    return "SHA-256 hash must contain only hexadecimal characters (0-9, a-f, A-F).";
+    return VALIDATION_MESSAGES.hashHexOnly;
   }
   return null;
 }
@@ -96,16 +103,18 @@ export function isValidStellarAddress(address: string): boolean {
  */
 export function validateStellarAddress(address: string): string | null {
   if (!address || address.trim() === "") {
-    return "Stellar address is required.";
+    return VALIDATION_MESSAGES.stellarAddressRequired;
   }
   if (address.length !== 56) {
-    return `Stellar address must be exactly 56 characters (got ${address.length}).`;
+    return formatValidationMessage(VALIDATION_MESSAGES.stellarAddressLength, {
+      length: address.length,
+    });
   }
   if (address[0] !== "G") {
-    return "Stellar address must start with 'G'.";
+    return VALIDATION_MESSAGES.stellarAddressPrefix;
   }
   if (!/^G[A-Z2-7]{55}$/.test(address)) {
-    return "Stellar address must contain only uppercase letters and numbers 2-7.";
+    return VALIDATION_MESSAGES.stellarAddressCharset;
   }
   return null;
 }
@@ -312,8 +321,41 @@ function objectToXmlContent(obj: SerializableObject, indent: number): string {
  * @param text - The string to write to the clipboard.
  * @returns A promise that resolves when the write succeeds.
  */
-export function copyToClipboard(text: string): Promise<void> {
-  return navigator.clipboard.writeText(text);
+export interface CopyResult {
+  /** Whether the copy operation succeeded. */
+  success: boolean;
+  /** Human-readable failure reason when `success` is `false`. */
+  error?: string;
+}
+
+/**
+ * Copies `text` to the system clipboard, returning an explicit result instead
+ * of throwing.  Callers can use `success`/`error` to surface consistent
+ * failure feedback without ever claiming success when the copy failed.
+ *
+ * @param text - The string to write to the clipboard.
+ * @returns A promise resolving to a {@link CopyResult}.
+ */
+export async function copyToClipboard(text: string): Promise<CopyResult> {
+  try {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.clipboard ||
+      typeof navigator.clipboard.writeText !== "function"
+    ) {
+      return {
+        success: false,
+        error: VALIDATION_MESSAGES.clipboardUnavailable,
+      };
+    }
+    await navigator.clipboard.writeText(text);
+    return { success: true };
+  } catch {
+    return {
+      success: false,
+      error: VALIDATION_MESSAGES.clipboardFailed,
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -330,20 +372,20 @@ export function copyToClipboard(text: string): Promise<void> {
 export function validateAmount(amount: string | number): string | null {
   const str = String(amount).trim();
   if (!str) {
-    return "Amount is required.";
+    return VALIDATION_MESSAGES.amountRequired;
   }
   const value = typeof amount === "number" ? amount : parseFloat(amount);
   if (isNaN(value)) {
-    return "Amount must be a valid number.";
+    return VALIDATION_MESSAGES.amountInvalidNumber;
   }
   if (!isFinite(value)) {
-    return "Amount must be a finite number.";
+    return VALIDATION_MESSAGES.amountNotFinite;
   }
   if (value <= 0) {
-    return "Amount must be greater than 0.";
+    return VALIDATION_MESSAGES.amountPositive;
   }
   if (!/^\d+(\.\d+)?$/.test(str)) {
-    return "Amount must contain only digits and an optional decimal point.";
+    return VALIDATION_MESSAGES.amountFormat;
   }
   return null;
 }
@@ -357,11 +399,11 @@ export function validateAmount(amount: string | number): string | null {
  */
 export function validateManifestFileType(filename: string): string | null {
   if (!filename) {
-    return "File name is required.";
+    return VALIDATION_MESSAGES.fileNameRequired;
   }
   const isJsonOrXml = filename.toLowerCase().endsWith(".json") || filename.toLowerCase().endsWith(".xml");
   if (!isJsonOrXml) {
-    return "Manifest must be a .json or .xml file.";
+    return VALIDATION_MESSAGES.manifestFileType;
   }
   return null;
 }
@@ -376,7 +418,9 @@ export function validateManifestFileType(filename: string): string | null {
  */
 export function validateRequired(value: string | undefined | null, fieldName: string): string | null {
   if (!value || value.trim() === "") {
-    return `${fieldName} is required.`;
+    return formatValidationMessage(VALIDATION_MESSAGES.fieldRequired, {
+      field: fieldName,
+    });
   }
   return null;
 }

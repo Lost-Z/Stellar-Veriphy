@@ -31,6 +31,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { FormInputState } from "@/components/ui/FormInput";
+import { VALIDATION_MESSAGES } from "@/lib/validationMessages";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -48,6 +49,8 @@ export interface UseFieldValidationOptions {
   helperText?: string;
   /** Message shown when the field is valid (after first interaction). */
   successText?: string;
+  /** Optional id for the field, used to derive the message element id. */
+  id?: string;
 }
 
 export interface FieldValidationReturn {
@@ -68,9 +71,13 @@ export interface FieldValidationReturn {
     errorText: string | undefined;
     successText: string | undefined;
     helperText: string | undefined;
+    "aria-invalid": boolean;
+    "aria-describedby": string | undefined;
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
     onBlur: () => void;
   };
+  /** Stable id for the field's message element (for aria-describedby wiring). */
+  messageId: string;
   /** Programmatically set the field value (triggers validation). */
   setValue: (value: string) => void;
   /** Reset field to empty, untouched state. */
@@ -86,8 +93,13 @@ export function useFieldValidation({
   debounceMs = 300,
   helperText,
   successText,
+  id,
 }: UseFieldValidationOptions): FieldValidationReturn {
   const [value, setValue_] = useState("");
+  const generatedId = useRef(
+    id ?? `field-${Math.random().toString(36).slice(2, 9)}`
+  );
+  const messageId = `${generatedId.current}-message`;
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isValidating, setIsValidating] = useState(false);
@@ -110,7 +122,7 @@ export function useFieldValidation({
           }
         } catch {
           if (seq === validationSeq.current) {
-            setError("Validation failed");
+            setError(VALIDATION_MESSAGES.genericFailure);
             setIsValidating(false);
           }
         }
@@ -162,17 +174,27 @@ export function useFieldValidation({
   const hasSuccess = touched && error === null && value.length > 0 && !isValidating;
   const inputState: FormInputState = hasError ? "error" : hasSuccess ? "success" : "default";
 
+  const errorText = hasError ? (error ?? undefined) : undefined;
+  const resolvedSuccessText = hasSuccess
+    ? (successText ?? VALIDATION_MESSAGES.success)
+    : undefined;
+  const resolvedHelperText = !hasError && !hasSuccess ? helperText : undefined;
+  const hasMessage = Boolean(errorText || resolvedSuccessText || resolvedHelperText);
+
   return {
     value,
     touched,
     error,
     isValidating,
+    messageId,
     inputProps: {
       value,
       state: inputState,
-      errorText: hasError ? (error ?? undefined) : undefined,
-      successText: hasSuccess ? (successText ?? "Looks good!") : undefined,
-      helperText: !hasError && !hasSuccess ? helperText : undefined,
+      errorText,
+      successText: resolvedSuccessText,
+      helperText: resolvedHelperText,
+      "aria-invalid": hasError,
+      "aria-describedby": hasMessage ? messageId : undefined,
       onChange: handleChange,
       onBlur: handleBlur,
     },
