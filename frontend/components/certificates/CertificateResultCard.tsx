@@ -33,8 +33,8 @@ interface CertificateResultCardProps {
 // Helper
 // ---------------------------------------------------------------------------
 
-function formatTimestamp(ts: number): string {
-  return new Date(ts * 1000).toLocaleString(undefined, {
+function formatTimestamp(ts: number, locale?: string): string {
+  return new Date(ts * 1000).toLocaleString(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -44,6 +44,11 @@ function formatTimestamp(ts: number): string {
     timeZoneName: "short",
   });
 }
+
+function formatNumber(value: number, locale?: string, options?: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat(locale, options).format(value);
+}
+=======
 
 function truncateHash(hash: string, chars = 16): string {
   if (hash.length <= chars * 2 + 3) return hash;
@@ -167,6 +172,12 @@ export function CertificateResultCard({
   const { certificate, verificationLevel, statusLabel, owner, displayName, description, isLocked } =
     result;
   const status = statusLabel as CertificateStatus;
+  const locale = typeof navigator !== "undefined" ? navigator.language : undefined;
+  const formattedCertificateId = formatNumber(Number(certificate.id), locale);
+  const formattedCertificateIdDisplay = Number.isFinite(Number(certificate.id))
+    ? formattedCertificateId
+    : certificate.id;
+=======
 
   // Compute confidence from the oracle evidence + manifest attached to this result
   const confidence = useConfidenceScore(result.evidence, result.manifest);
@@ -190,9 +201,10 @@ export function CertificateResultCard({
   return (
     <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
       <p className="sr-only">
-        Verification result for certificate {certificate.id}: {outcome} ({statusLabel}). Evidence:{" "}
+        Verification result for certificate {formattedCertificateIdDisplay}: {outcome} ({statusLabel}). Evidence:{" "}
         {evidenceSummary}.
       </p>
+=======
       {/* ── Header ── */}
       <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
@@ -201,8 +213,9 @@ export function CertificateResultCard({
           </div>
           <div>
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-              Certificate #{certificate.id}
+              Certificate #{formattedCertificateIdDisplay}
             </h3>
+=======
             {displayName && (
               <p className="text-sm text-gray-500 dark:text-gray-400">{displayName}</p>
             )}
@@ -228,9 +241,10 @@ export function CertificateResultCard({
 
         {/* Details grid */}
         <dl className="divide-y divide-gray-100 dark:divide-gray-800">
-          <DetailRow label="Certificate ID" value={certificate.id} mono copyable />
+          <DetailRow label="Certificate ID" value={formattedCertificateIdDisplay} mono copyable />
           <DetailRow label="Owner" value={owner} mono copyable />
-          <DetailRow label="Created" value={formatTimestamp(certificate.timestamp)} />
+          <DetailRow label="Created" value={formatTimestamp(certificate.timestamp, locale)} />
+=======
           {isLocked && <DetailRow label="Locked" value="Yes - Certificate is immutable" />}
         </dl>
 
@@ -292,7 +306,8 @@ export function CertificateResultCard({
               href={certificateUrl(certificate.id)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Open certificate #${certificate.id} in a new tab`}
+              aria-label={`Open certificate #${formattedCertificateIdDisplay} in a new tab`}
+=======
               className="inline-flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
             >
               <svg
