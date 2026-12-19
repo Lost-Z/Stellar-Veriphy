@@ -82,6 +82,27 @@ for name in "${CONTRACTS[@]}"; do
   fi
 done
 
+# Validate the maintained contract event decoding example against its bundled
+# fixture so the documented example cannot silently drift from the contracts.
+example_log="$LOG_DIR/contract-event-decode-example.log"
+: >"$example_log"
+if ! command -v node >/dev/null 2>&1; then
+  echo "FAIL  event-decode-example  node not found (see $example_log)"
+  echo "error: node not found. Install Node.js and try again." >>"$example_log"
+  overall=1
+else
+  echo "=== node scripts/contract-event-decode-example.mjs ===" >>"$example_log"
+  (cd "$ROOT" && node scripts/contract-event-decode-example.mjs >>"$example_log" 2>&1)
+  example_status=$?
+  if [ "$example_status" -eq 0 ]; then
+    echo "PASS  event-decode-example  decoded bundled fixture"
+  else
+    overall=1
+    echo "FAIL  event-decode-example  exit $example_status (log: $example_log)"
+    tail -20 "$example_log" | sed 's/^/    /'
+  fi
+fi
+
 echo "--------------------"
 if [ "$overall" -eq 0 ]; then
   echo "All contract smoke tests passed."
