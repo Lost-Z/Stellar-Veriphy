@@ -8,7 +8,7 @@
  * disable/clear tracking.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Header } from "@/components/Header";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
@@ -33,6 +33,16 @@ export default function VerificationHistoryPage() {
   const [trackingEnabled, setTrackingEnabled] = useState(true);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [locale, setLocale] = useState<string>("en-US");
+
+  useEffect(() => {
+    if (typeof navigator !== "undefined" && navigator.language) {
+      setLocale(navigator.language);
+    }
+  }, []);
+
+  const numberFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const formatNumber = (value: number) => numberFormatter.format(value);
 
   const refresh = (filters: { startDate?: Date; endDate?: Date } = {}) => {
     setEntries(getVerificationHistory(filters));
@@ -95,6 +105,10 @@ export default function VerificationHistoryPage() {
               <strong className={trackingEnabled ? "text-emerald-400" : "text-red-400"}>
                 {trackingEnabled ? "on" : "off"}
               </strong>
+            </span>
+            <span className="text-sm text-slate-400">
+              {formatNumber(entries.length)}{" "}
+              {entries.length === 1 ? "entry" : "entries"}
             </span>
             <button
               type="button"
@@ -180,14 +194,18 @@ export default function VerificationHistoryPage() {
                   {entries.map((entry) => (
                     <tr key={entry.id} className="border-b border-slate-800/70 text-slate-200">
                       <td className="px-3 py-2 whitespace-nowrap">
-                        {new Date(entry.timestamp).toLocaleString()}
+                        {new Date(entry.timestamp).toLocaleString(locale)}
                       </td>
                       <td className="px-3 py-2">{entry.method}</td>
                       <td className="px-3 py-2 font-mono">{entry.query}</td>
                       <td className={`px-3 py-2 ${STATUS_COLORS[entry.status] ?? ""}`}>
                         {entry.status.replace("_", " ")}
                       </td>
-                      <td className="px-3 py-2 text-slate-400">{entry.details ?? "—"}</td>
+                      <td className="px-3 py-2 text-slate-400">
+                        {typeof entry.details === "number"
+                          ? formatNumber(entry.details)
+                          : entry.details ?? "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

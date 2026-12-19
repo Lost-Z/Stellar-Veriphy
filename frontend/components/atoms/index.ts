@@ -6,6 +6,15 @@
  * Atoms are the smallest building blocks - buttons, badges, inputs, etc.
  * They contain no business logic and are purely presentational.
  *
+ * Ownership: atoms are shared primitives. They have no feature ownership and
+ * must remain generic and reusable across the entire application. Any
+ * feature-specific behavior or styling belongs in a feature component (or a
+ * molecule/organism), not here.
+ *
+ * See the component architecture reference for guidance on distinguishing
+ * shared primitives from feature-specific components:
+ * `frontend/COMPONENT_ARCHITECTURE.md`
+ *
  * @example
  * ```tsx
  * import { Button, Badge, Spinner } from '@/components/atoms';

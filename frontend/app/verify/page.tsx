@@ -152,6 +152,11 @@ function VerifyPageContent() {
 
   const config = STEP_CONFIGS[Math.min(currentStep, STEP_CONFIGS.length - 1)]!;
 
+  const numberFormatter = new Intl.NumberFormat(
+    typeof document !== "undefined" ? document.documentElement.lang || undefined : undefined
+  );
+  const formatNumber = (value: number) => numberFormatter.format(value);
+
   const handleSubmit = async () => {
     setIsSubmitting(true);
     try {
@@ -276,12 +281,12 @@ function VerifyPageContent() {
             />
             {fileInfo && (
               <p className="text-sm text-gray-600 dark:text-gray-300">
-                Selected: {fileInfo.name} ({fileInfo.size.toLocaleString()} bytes)
+                Selected: {fileInfo.name} ({formatNumber(fileInfo.size)} bytes)
               </p>
             )}
             {isHashing && (
               <p role="status" className="text-sm text-blue-700 dark:text-blue-300">
-                Calculating SHA-256… {Math.round(hashProgress)}%
+                Calculating SHA-256… {formatNumber(Math.round(hashProgress))}%
               </p>
             )}
             {contentHash && (
@@ -320,7 +325,7 @@ function VerifyPageContent() {
             )}
             {isHashing && currentStep === 2 && (
               <p role="status" className="text-sm text-blue-700 dark:text-blue-300">
-                Reading and hashing manifest… {Math.round(hashProgress)}%
+                Reading and hashing manifest… {formatNumber(Math.round(hashProgress))}%
               </p>
             )}
             {manifestError && (
@@ -434,7 +439,7 @@ function VerifyPageContent() {
       <div className="space-y-6">
         {renderStepContent()}
         <div className="text-sm text-gray-500 dark:text-gray-400">
-          Step {currentStep + 1} of {STEP_CONFIGS.length}
+          Step {formatNumber(currentStep + 1)} of {formatNumber(STEP_CONFIGS.length)}
         </div>
         <LazyEvidenceSection id="evidence-review" label="Verification evidence" minHeight={280}>
           <div className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">

@@ -2138,6 +2138,318 @@ fn test_no_stake_error_on_withdrawal() {
         .unwrap();
     assert_eq!(err, Error::NoStake);
 }
+
+// ---------------------------------------------------------------------------
+// #1073 — Contract boundary-value tests
+//
+// Each test exercises the exact documented boundary (valid) and the
+// immediately adjacent invalid value, asserting the specific Error variant.
+// Assertion messages name the constraint and the tested value.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn boundary_batch_size_at_max_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let bytes = Bytes::from_slice(&env, b"data");
+    let req = Address::generate(&env);
+    let mut requests: Vec<(Bytes, Bytes, Address, Priority)> = vec![&env];
+    for _ in 0..MAX_BATCH_SIZE {
+        requests.push_back((bytes.clone(), bytes.clone(), req.clone(), Priority::Normal));
+    }
+    let ids = client.submit_batch_request(&requests);
+    assert_eq!(
+        ids.len(),
+        MAX_BATCH_SIZE,
+        "batch size must be <= MAX_BATCH_SIZE: tested {}",
+        MAX_BATCH_SIZE
+    );
+}
+
+#[test]
+fn boundary_batch_size_above_max_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let bytes = Bytes::from_slice(&env, b"data");
+    let req = Address::generate(&env);
+    let mut requests: Vec<(Bytes, Bytes, Address, Priority)> = vec![&env];
+    for _ in 0..(MAX_BATCH_SIZE + 1) {
+        requests.push_back((bytes.clone(), bytes.clone(), req.clone(), Priority::Normal));
+    }
+    let err = client
+        .try_submit_batch_request(&requests)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::BatchSizeExceeded,
+        "batch size must be <= MAX_BATCH_SIZE: tested {}",
+        MAX_BATCH_SIZE + 1
+    );
+}
+
+#[test]
+fn boundary_ttl_config_at_minimum_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let min_ttl = MIN_TTL;
+    client.update_ttl_config(&min_ttl, &(min_ttl * 2), &min_ttl);
+    assert_eq!(
+        client.get_ttl_config().default_ttl,
+        min_ttl,
+        "default_ttl must be >= MIN_TTL: tested {}",
+        min_ttl
+    );
+}
+
+#[test]
+fn boundary_ttl_config_below_minimum_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let below = MIN_TTL - 1;
+    let err = client
+        .try_update_ttl_config(&below, &(MIN_TTL * 2), &MIN_TTL)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::InvalidState,
+        "default_ttl must be >= MIN_TTL: tested {}",
+        below
+    );
+}
+
+#[test]
+fn boundary_ttl_config_at_maximum_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let max_ttl = MAX_TTL;
+    client.update_ttl_config(&max_ttl, &max_ttl, &max_ttl);
+    assert_eq!(
+        client.get_ttl_config().default_ttl,
+        max_ttl,
+        "default_ttl must be <= MAX_TTL: tested {}",
+        max_ttl
+    );
+}
+
+#[test]
+fn boundary_ttl_config_above_maximum_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let above = MAX_TTL + 1;
+    let err = client
+        .try_update_ttl_config(&above, &MAX_TTL, &MAX_TTL)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::InvalidState,
+        "default_ttl must be <= MAX_TTL: tested {}",
+        above
+    );
+}
+
+#[test]
+fn boundary_warning_threshold_at_minimum_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    client.update_warning_threshold(&1u32);
+    assert_eq!(
+        client.get_warning_threshold(),
+        1u32,
+        "warning threshold must be >= 1: tested 1"
+    );
+}
+
+#[test]
+fn boundary_warning_threshold_zero_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let err = client
+        .try_update_warning_threshold(&0u32)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::InvalidState,
+        "warning threshold must be >= 1: tested 0"
+    );
+}
+
+#[test]
+fn boundary_stake_at_minimum_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let provider = Address::generate(&env);
+    client.deposit_stake(&provider, &MINIMUM_STAKE);
+    assert_eq!(
+        client.get_provider_stake(&provider),
+        MINIMUM_STAKE,
+        "stake must be >= MINIMUM_STAKE: tested {}",
+        MINIMUM_STAKE
+    );
+}
+
+#[test]
+fn boundary_stake_below_minimum_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let provider = Address::generate(&env);
+    let below = MINIMUM_STAKE - 1;
+    let err = client
+        .try_deposit_stake(&provider, &below)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::InsufficientStake,
+        "stake must be >= MINIMUM_STAKE: tested {}",
+        below
+    );
+}
+
+#[test]
+fn boundary_withdrawal_cooldown_at_exact_ledger_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    env.ledger()
+        .with_mut(|l| l.min_persistent_entry_ttl = 10_000);
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let provider = Address::generate(&env);
+    client.deposit_stake(&provider, &(MINIMUM_STAKE * 2));
+    client.initiate_withdrawal(&provider, &MINIMUM_STAKE);
+    env.ledger()
+        .with_mut(|l| l.sequence_number = WITHDRAWAL_COOLDOWN_LEDGERS);
+    let withdrawn = client.complete_withdrawal(&provider);
+    assert_eq!(
+        withdrawn, MINIMUM_STAKE,
+        "withdrawal must be allowed at cooldown boundary: tested ledger {}",
+        WITHDRAWAL_COOLDOWN_LEDGERS
+    );
+}
+
+#[test]
+fn boundary_withdrawal_cooldown_one_ledger_early_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let provider = Address::generate(&env);
+    client.deposit_stake(&provider, &(MINIMUM_STAKE * 2));
+    client.initiate_withdrawal(&provider, &MINIMUM_STAKE);
+    env.ledger()
+        .with_mut(|l| l.sequence_number = WITHDRAWAL_COOLDOWN_LEDGERS - 1);
+    let err = client
+        .try_complete_withdrawal(&provider)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::WithdrawalCooldown,
+        "withdrawal must wait WITHDRAWAL_COOLDOWN_LEDGERS: tested ledger {}",
+        WITHDRAWAL_COOLDOWN_LEDGERS - 1
+    );
+}
+
+#[test]
+fn boundary_dispute_resolution_score_at_maximum_is_accepted() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let bytes = Bytes::from_slice(&env, b"data");
+    let req = Address::generate(&env);
+    let id = client.submit_request(&bytes, &bytes, &req, &Priority::Normal);
+    let provider = Address::generate(&env);
+    let did = client.file_dispute(&id, &provider, &bytes);
+    client.resolve_dispute(&did, &DisputeResolution::ProviderFault, &100u32, &0u128);
+    let d = client.get_dispute(&did).unwrap();
+    assert_eq!(
+        d.resolution_score, 100u32,
+        "resolution score must be <= 100: tested 100"
+    );
+}
+
+#[test]
+fn boundary_dispute_resolution_score_above_maximum_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let bytes = Bytes::from_slice(&env, b"data");
+    let req = Address::generate(&env);
+    let id = client.submit_request(&bytes, &bytes, &req, &Priority::Normal);
+    let provider = Address::generate(&env);
+    let did = client.file_dispute(&id, &provider, &bytes);
+    let err = client
+        .try_resolve_dispute(&did, &DisputeResolution::ProviderFault, &101u32, &0u128)
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(
+        err,
+        Error::InvalidState,
+        "resolution score must be <= 100: tested 101"
+    );
+}
+
+#[test]
+fn boundary_request_state_transition_from_cancelled_is_rejected() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    let bytes = Bytes::from_slice(&env, b"data");
+    let req = Address::generate(&env);
+    let id = client.submit_request(&bytes, &bytes, &req, &Priority::Normal);
+    client.cancel_request(&id);
+    let err = client.try_cancel_request(&id).unwrap_err().unwrap();
+    assert_eq!(
+        err,
+        Error::InvalidState,
+        "cancelled request must not transition to cancelled again: tested state Cancelled"
+    );
+}
+
+#[test]
+fn boundary_policy_version_starts_at_zero_and_increments_by_one() {
+    let env = make_env();
+    env.mock_all_auths();
+    let (cid, ..) = setup_oracle(&env);
+    let client = OracleContractClient::new(&env, &cid);
+    assert_eq!(
+        client.get_policy_version(),
+        0,
+        "policy version must start at 0: tested 0"
+    );
+    client.update_warning_threshold(&30u32);
+    assert_eq!(
+        client.get_policy_version(),
+        1,
+        "policy version must increment by exactly 1: tested 1"
+    );
+}
 //! Smoke tests for the oracle contract.
 //!
 //! Each test walks one core verification-request flow end to end on a local

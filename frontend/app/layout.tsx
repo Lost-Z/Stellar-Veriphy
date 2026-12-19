@@ -34,6 +34,8 @@ import { WalletProvider } from "@/context/WalletContext";
 // #440 — wrap application with React Query provider
 import { ReactQueryProvider } from "@/lib/queryClient";
 import { SkipToContentLink } from "@/utils/accessibility";
+// #1088 — validate locale tags before they reach user-facing rendering
+import { DEFAULT_LOCALE, normalizeLocaleTag } from "@/i18n/locales";
 
 // #917 — custom fonts with metric-matched fallbacks to minimise layout shift
 // during font swap. `size-adjust`/`ascent-override`/`descent-override` align the
@@ -124,8 +126,11 @@ export const metadata: Metadata = {
 const themeInitScript = `(function(){try{var t=localStorage.getItem('theme')||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.classList.toggle('dark',t==='dark')}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // #1088 — unsupported or malformed locale tags fall back to the default locale
+  const activeLocale = normalizeLocaleTag(process.env.NEXT_PUBLIC_LOCALE ?? DEFAULT_LOCALE);
+
   return (
-    <html lang="en" suppressHydrationWarning className="ios-full-height">
+    <html lang={activeLocale} suppressHydrationWarning className="ios-full-height">
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <meta name="color-scheme" content="light dark" />

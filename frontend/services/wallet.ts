@@ -4,6 +4,7 @@ import {
   isConnected,
   signTransaction,
 } from "@stellar/freighter-api";
+import { assertExpectedNetwork, type Network } from "@/config/network";
 
 export const FREIGHTER_INSTALL_URL =
   "https://chromewebstore.google.com/detail/freighter/bcacfldlkkdogcffnhejadgmjllaphlm";
@@ -19,6 +20,7 @@ export interface WalletService {
     sorobanRpcUrl?: string | undefined;
   }>;
   signTransaction(xdr: string, networkPassphrase: string, address: string): Promise<string>;
+  assertExpectedNetwork(expectedNetwork: Network): Promise<void>;
 }
 
 const mockWalletService: WalletService = {
@@ -41,6 +43,10 @@ const mockWalletService: WalletService = {
   },
   async signTransaction(xdr: string) {
     return xdr;
+  },
+  async assertExpectedNetwork(expectedNetwork: Network) {
+    const details = await mockWalletService.getFreighterNetworkDetails();
+    assertExpectedNetwork(details, expectedNetwork);
   },
 };
 
@@ -75,6 +81,10 @@ const realWalletService: WalletService = {
     });
     if (error) throw new Error(error.message);
     return signedTxXdr;
+  },
+  async assertExpectedNetwork(expectedNetwork: Network) {
+    const details = await realWalletService.getFreighterNetworkDetails();
+    assertExpectedNetwork(details, expectedNetwork);
   },
 };
 

@@ -20,6 +20,46 @@ import type {
   TransactionPaginationOptions,
   TransactionType,
 } from "@/types/transaction.types";
+import { getExpectedNetwork, getConnectedNetwork } from "@/config/network";
+
+// ---------------------------------------------------------------------------
+// Network identity checks
+// ---------------------------------------------------------------------------
+
+/**
+ * Thrown when the connected wallet network does not match the network expected
+ * by the selected contract. Write operations must abort when this is raised.
+ */
+export class NetworkMismatchError extends Error {
+  readonly expectedNetwork: string;
+  readonly actualNetwork: string;
+  readonly safeNextStep: string;
+
+  constructor(expectedNetwork: string, actualNetwork: string) {
+    const safeNextStep =
+      "Switch your wallet to the expected network or reconnect with a wallet on that network, then retry.";
+    super(
+      `Network mismatch: expected "${expectedNetwork}" but connected wallet is on "${actualNetwork}". ${safeNextStep}`
+    );
+    this.name = "NetworkMismatchError";
+    this.expectedNetwork = expectedNetwork;
+    this.actualNetwork = actualNetwork;
+    this.safeNextStep = safeNextStep;
+  }
+}
+
+/**
+ * Verify the connected wallet network matches the expected contract network.
+ * Must be called before building or signing any write transaction.
+ */
+export function assertExpectedNetwork(): void {
+  const expectedNetwork = getExpectedNetwork();
+  const actualNetwork = getConnectedNetwork();
+
+  if (!actualNetwork || actualNetwork !== expectedNetwork) {
+    throw new NetworkMismatchError(expectedNetwork, actualNetwork ?? "unknown");
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Mock data generation
@@ -176,6 +216,7 @@ export async function exportTransactions(
   userAddress: string,
   options: ExportOptions
 ): Promise<string> {
+  assertExpectedNetwork();
   await new Promise((resolve) => setTimeout(resolve, 500));
 
   // Fetch all matching transactions
@@ -271,4 +312,15 @@ export async function getTransactionStats(userAddress: string): Promise<{
     byStatus,
     last30Days,
   };
+}
+
+/**
+ * Submit a write transaction. Verifies the connected wallet network matches the
+ * expected contract network before building or signing the transaction.
+ */
+export async function submitTransaction(
+  buildAndSign: () => Promise<string>
+): Promise<string> {
+  assertExpectedNetwork();
+  return buildAndSign();
 }

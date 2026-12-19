@@ -259,4 +259,62 @@ None of the deployed contracts (Registry, Provenance, Oracle) support in-place u
 - Recovery from a defect or a required layout change is always: deploy new instance(s) → initialize → re-populate state through public entry points → update off-chain clients and any dependent contract configuration by deploying dependent instances that reference the new addresses.
 - Do not assume any admin key can upgrade code, alter storage keys, or migrate state on-chain. Admin authority is limited to the configuration functions exposed by each contract (e.g. registering providers/TEE hashes, setting the Registry/Provenance addresses at initialization).
 - Off-chain indexers and integrators should key records by contract ID in addition to certificate/request IDs, since IDs are only unique within a single deployed instance.
+## Storage Layout Review Checklist
+
+Use this checklist whenever a pull request touches persistent or temporary storage in any contract. The goal is to catch compatibility breaks and unintended cost increases before they reach a deployed contract.
+
+### 1. `DataKey` Enum Changes
+- [ ] Were any `DataKey` variants **added**? Confirm the new variant does not collide with an existing key or an in-flight migration.
+- [ ] Were any `DataKey` variants **removed**? Removal orphans existing ledger entries; confirm the data is intentionally abandoned and documented.
+- [ ] Were any variants **reordered**? Soroban serializes enum variants by index, so reordering silently reinterprets existing entries. Reordering is a breaking change unless the enum is not yet deployed.
+- [ ] Were explicit discriminants preserved? Prefer explicit numbering (as done for `#[contracterror]` enums) so future insertions cannot shift existing keys.
+- [ ] Do parameterized variants (`Provider(Address)`, `TeeHash(BytesN<32>)`, composite tuples) keep the same parameter types and order?
+
+### 2. Persistent Value Layout
+- [ ] Were any fields **added, removed, or reordered** in a `#[contracttype]` struct stored in persistent storage? Field order affects serialization; appended fields with defaults are safer than insertions.
+- [ ] Were any field **types changed** (e.g., `u32` → `u64`, `String` → `Bytes`)? Type changes make existing entries undecodable.
+- [ ] Are new fields optional or defaulted so that entries written by the previous contract version still deserialize?
+- [ ] Do any new fields change the meaning of existing fields (semantic drift)?
+
+### 3. Storage Entry Inventory
+- [ ] List every **added** persistent entry and its expected cardinality (singleton vs. per-user/per-certificate mapping).
+- [ ] List every **added** temporary entry and confirm its TTL is set on write.
+- [ ] List every **removed** persistent or temporary entry and confirm no code path still reads it.
+- [ ] Confirm new entries are written under keys that cannot be confused with existing keys (e.g., no reuse of a retired variant).
+
+### 4. TTL Strategy
+- [ ] If temporary storage is used, is `extend_ttl` called with both threshold and extension values, as in the Oracle contract's `REQUEST_TTL_LEDGERS`?
+- [ ] Were any TTL constants changed? Shorter TTLs can expire live data; longer TTLs increase rent.
+- [ ] Are persistent entries that are read frequently extended appropriately, or is the lack of extension intentional and documented?
+
+### 5. Migration and Upgrade Path
+- [ ] Is there a migration function or lazy-migration read path for entries written by the previous version?
+- [ ] Does the migration handle partially migrated state (some entries old, some new) idempotently?
+- [ ] Is the migration bounded in work per invocation (no unbounded loops over all entries in a single transaction)?
+- [ ] Is the migration reversible or is a rollback plan documented?
+- [ ] Are old keys cleaned up after migration, or is their retention documented?
+
+### 6. Storage Cost Implications
+- [ ] Estimate the **entry size growth** for the largest expected values (e.g., metadata strings, batch results) and confirm it stays within acceptable limits.
+- [ ] Estimate the **rent impact**: added persistent entries and larger values increase rent; confirm the contract's balance can cover it.
+- [ ] Confirm no per-call write amplifies storage (e.g., rewriting a large mapping entry on every call).
+- [ ] Confirm temporary entries are actually removed or expired rather than accumulating.
+
+### Escalation Criteria: When a Deeper Audit Is Required
+
+Escalate to a deeper storage audit (beyond normal code review) if **any** of the following apply:
+
+- Any change to the **type or layout** of an existing persistent key or value (enum reordering, struct field reorder/removal, field type change).
+- **Removal** of a persistent entry or `DataKey` variant that may exist in deployed state.
+- Addition of **migration logic** or a lazy-migration read path.
+- Changes to **TTL constants** or the TTL strategy for existing entries.
+- A significant increase in **entry size or entry count** that could affect rent or transaction resource limits.
+
+A deeper audit entails:
+
+1. **Upgrade rehearsal**: deploy the new contract version against a copy of mainnet/testnet state (or a representative snapshot) and exercise read paths for pre-existing entries.
+2. **State snapshot comparison**: capture storage before and after the upgrade and diff keys, value sizes, and TTLs to confirm only intended changes occurred.
+3. **Migration verification**: run the migration to completion, verify idempotency by re-running it, and confirm old keys are handled as documented.
+4. **Cost check**: measure rent and resource usage before and after, and confirm the contract balance covers the new footprint.
+5. **Rollback check**: confirm the previous version can still read state if the upgrade is reverted, or document why it cannot.
 

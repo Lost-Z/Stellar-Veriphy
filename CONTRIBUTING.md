@@ -347,6 +347,7 @@ Before opening your pull request, verify:
 - [ ] For frontend UI changes, confirm the affected workflows are covered by the [browser and assistive technology support matrix](./docs/testing/browser-matrix.md) and note any platform-specific failures reported there
 - [ ] For API changes, verify error responses match the [API error response examples](./docs/api/validation.md)
 - [ ] For architectural changes, follow the [ADR template](./docs/adr/template.md) and the [completed ADR example](./docs/adr/example.md)
+- [ ] For contract changes that modify persistent storage keys, struct layouts, or migration logic, review the [Storage Layout Review Checklist](./contracts/IMPLEMENTATION.md) and note whether a deeper audit is required
 - [ ] Branch is rebased or merged with latest `main`
 
 ### 4. Submitting the PR
@@ -365,6 +366,7 @@ Before opening your pull request, verify:
 ### 5. Review & Merging
 
 - Maintainers and reviewers will review your PR and may suggest improvements.
+- Reviewers should use the [Storage Layout Review Checklist](./contracts/IMPLEMENTATION.md) to assess persistent state changes for layout compatibility and unintended cost, and flag PRs that require a deeper audit.
 - Address comments promptly by pushing additional commits to the same branch.
 - Once all reviews and CI checks pass, a maintainer will merge the PR.
 

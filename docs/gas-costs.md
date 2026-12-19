@@ -14,6 +14,11 @@ This document covers every fee layer you'll encounter when working with StellarV
 - [Benchmarked common flows](#benchmarked-common-flows)
   - [High-cost operations and optimization priorities](#high-cost-operations-and-optimization-priorities)
   - [Gas estimates for contributor testing](#gas-estimates-for-contributor-testing)
+- [Gas measurement methodology](#gas-measurement-methodology)
+  - [Measurement environment](#measurement-environment)
+  - [Representative input fixtures](#representative-input-fixtures)
+  - [Running the benchmark and recording results](#running-the-benchmark-and-recording-results)
+  - [Estimates vs. guarantees](#estimates-vs-guarantees)
 - [Application-level verification pricing](#application-level-verification-pricing)
   - [estimate_cost breakdown](#estimate_cost-breakdown)
   - [Priority fee multipliers](#priority-fee-multipliers)
@@ -274,6 +279,80 @@ Lower priority: read-only getters (`get_request`, `get_certificate`, `is_tee_has
 2. The **Est. compute fee** column converts CPU instructions to stroops at `DEFAULT_FEE_PER_10K_INSTRUCTIONS` (25 stroops per 10,000 instructions) in `scripts/lib/contract-benchmark.mjs`. Change that constant if the network setting changes.
 3. For a full fee including footprint and rent, simulate against testnet as shown in [Estimating fees before submitting](#estimating-fees-before-submitting).
 4. If your change adds a public call that sits on a common flow, add a `measure(...)` line to that contract's `benchmark.rs` and add the call to `COMMON_FLOWS` in `scripts/lib/contract-benchmark.mjs`.
+
+---
+
+## Gas measurement methodology
+
+This section defines the exact procedure used to produce the numbers in [`benchmarks/contract-performance.md`](benchmarks/contract-performance.md). Follow it whenever you publish or compare gas figures so that results are repeatable and comparable across contract changes.
+
+### Measurement environment
+
+All benchmark runs must use the following environment. Record any deviation in the PR description, because a different environment produces numbers that are not directly comparable.
+
+| Component            | Required setting                                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Rust toolchain       | The version pinned in `rust-toolchain.toml` (run `rustc --version` and note it in the PR)                         |
+| `soroban-sdk`        | The version pinned in `contracts/Cargo.toml` (all three contracts must resolve to the same version)               |
+| Build profile        | `release` — `cargo test --release` is what the benchmark script invokes; debug builds are not comparable          |
+| Test harness         | Soroban test harness (`soroban_sdk::Env::default()`), auth mocked, no deployed network                             |
+| Concurrency          | `--test-threads=1` — the benchmark script passes this so CPU/memory counters are not perturbed by parallel tests |
+| Host                 | Any x86_64 or arm64 machine with a stable CPU; note the machine class if you compare across machines               |
+| Output location      | `BENCH_OUTPUT` env var (defaults to `benchmarks/contract-performance.md`); set it to a scratch path for local runs |
+
+The benchmark script sets `BENCH_OUTPUT` and `--test-threads=1` for you. If you run the `benchmark.rs` tests directly with `cargo test`, you must pass both yourself:
+
+```bash
+BENCH_OUTPUT=/tmp/bench.md cargo test --release --test benchmark -- --test-threads=1
+```
+
+### Representative input fixtures
+
+Each contract's `src/benchmark.rs` builds its inputs from fixed fixtures so that two runs measure the same work. Do not change a fixture without re-baselining the report and calling out the change in the PR.
+
+| Contract     | Fixture                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `oracle`     | A single admin and provider; one `submit_request` with a short `storage_ref` and 32-byte `manifest_hash`; `Normal` priority   |
+| `provenance` | One initialized contract; `mint` with a short manifest hash and creator address; `mint_batch:5` with five identical items     |
+| `registry`   | One admin; one approved TEE hash; one provider registered via `add_provider`; `rotate_tee_hash` with a fresh hash             |
+
+Batch fixtures use the documented caps (`submit_batch_request` ≤ 10, `mint_batch` ≤ 50) and the fixed batch sizes noted above (`mint_batch:5`). If you add a fixture, keep it small and deterministic — no random values, no wall-clock timestamps, no network calls.
+
+### Running the benchmark and recording results
+
+1. Check out the commit you want to measure and confirm `git status` is clean.
+2. Run the full suite:
+
+   ```bash
+   pnpm bench:contracts
+   ```
+
+   Or a single contract:
+
+   ```bash
+   pnpm bench:contracts --contracts provenance
+   ```
+
+   The script (`scripts/benchmark-contracts.mjs`) runs each contract's `benchmark.rs` with `--release --test-threads=1`, collects CPU instructions and memory bytes per measured call, and writes the report to `BENCH_OUTPUT` (default `benchmarks/contract-performance.md`).
+3. To compare against a baseline, run the benchmark on the base commit first, save the report (e.g. `BENCH_OUTPUT=/tmp/base.md pnpm bench:contracts`), then run it on your branch and diff the two reports. The Δ CPU column flags any call that grew by more than 10%.
+4. Commit the regenerated `benchmarks/contract-performance.md` alongside your contract change so reviewers can see the cost delta.
+5. In the PR description, record: the commit measured, the Rust and `soroban-sdk` versions, the host machine class, and any fixture changes.
+
+### Estimates vs. guarantees
+
+The figures in this document and in the generated report are **deterministic estimates under the stated measurement conditions — they are not fee guarantees.**
+
+- **What they are:** a repeatable relative measure of CPU instructions and memory consumed by each contract call in the Soroban test harness. Because the harness is deterministic, two runs on the same commit in the same environment produce the same numbers.
+- **What they are not:** the fee you will actually pay on mainnet or testnet. The harness mocks auth, does not deploy contracts across a real ledger, and excludes signature verification, cross-contract invocation overhead, ledger footprint, rent and the base fee.
+
+Expect real fees to vary from the estimates because of:
+
+- **Network fee rates** — resource prices are set by network governors and change over time; the `DEFAULT_FEE_PER_10K_INSTRUCTIONS` constant in `scripts/lib/contract-benchmark.mjs` is only a snapshot.
+- **Ledger state** — storage entry sizes, TTLs and the number of existing entries (e.g. provider list length) change the footprint and rent actually charged.
+- **SDK and toolchain upgrades** — a new `soroban-sdk` or Rust release can change generated WASM and therefore instruction counts.
+- **Transaction context** — batching, auth requirements and the number of operations in the envelope affect the real fee.
+
+**When to re-measure:** re-run the benchmark whenever you change contract code, bump `soroban-sdk` or the Rust toolchain, change a fixture, or when the network's resource prices change materially. For any figure you intend to quote as a real cost, confirm it with `simulateTransaction` against the target network as described in [Estimating fees before submitting](#estimating-fees-before-submitting).
 
 ---
 
