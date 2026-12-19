@@ -5,12 +5,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useToastHelpers } from "@/components/ToastProvider";
 import { copyTextToClipboard } from "@/utils/clipboard";
 
+/** Default message shown when the browser or a permission policy blocks copying. */
+export const CLIPBOARD_FAILURE_MESSAGE =
+    "Couldn't copy automatically. Select the text and copy it manually.";
+
 interface UseCopyToClipboardOptions {
     /** How long `isCopied` stays true before resetting, in ms. Defaults to 2000. */
     resetDelay?: number;
     /** Message shown in the success toast. Defaults to "Copied to clipboard". */
     successMessage?: string;
-    /** Message shown in the error toast. Defaults to "Failed to copy to clipboard". */
+    /** Message shown in the error toast. Defaults to `CLIPBOARD_FAILURE_MESSAGE`. */
     errorMessage?: string;
     /** Set to false to suppress toast notifications. Defaults to true. */
     showToast?: boolean;
@@ -23,6 +27,10 @@ interface UseCopyToClipboardResult {
     isCopied: boolean;
     /** Set when the most recent copy attempt failed. */
     error: Error | null;
+    /** Human-readable failure message, or null when the last attempt succeeded. */
+    errorMessage: string | null;
+    /** The most recent text passed to `copy`, kept so callers can render it for manual copying. */
+    lastCopiedText: string | null;
 }
 
 /**
@@ -36,13 +44,15 @@ export function useCopyToClipboard(
     const {
         resetDelay = 2000,
         successMessage = "Copied to clipboard",
-        errorMessage = "Failed to copy to clipboard",
+        errorMessage = CLIPBOARD_FAILURE_MESSAGE,
         showToast = true,
     } = options;
 
     const { success: toastSuccess, error: toastError } = useToastHelpers();
     const [isCopied, setIsCopied] = useState(false);
     const [error, setError] = useState<Error | null>(null);
+    const [failureMessage, setFailureMessage] = useState<string | null>(null);
+    const [lastCopiedText, setLastCopiedText] = useState<string | null>(null);
     const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
@@ -55,10 +65,15 @@ export function useCopyToClipboard(
 
     const copy = useCallback(
         async (text: string): Promise<boolean> => {
-            const succeeded = await copyTextToClipboard(text);
+            // Keep the original value around so callers can render it for manual copying.
+            setLastCopiedText(text);
+
+            const result = await copyTextToClipboard(text);
+            const succeeded = result === true;
 
             if (succeeded) {
                 setError(null);
+                setFailureMessage(null);
                 setIsCopied(true);
 
                 if (showToast) {
@@ -74,7 +89,13 @@ export function useCopyToClipboard(
             } else {
                 const copyError = new Error(errorMessage);
                 setError(copyError);
+                setFailureMessage(errorMessage);
                 setIsCopied(false);
+
+                if (resetTimeoutRef.current) {
+                    clearTimeout(resetTimeoutRef.current);
+                    resetTimeoutRef.current = null;
+                }
 
                 if (showToast) {
                     toastError(errorMessage);
@@ -86,5 +107,11 @@ export function useCopyToClipboard(
         [errorMessage, resetDelay, showToast, successMessage, toastError, toastSuccess]
     );
 
-    return { copy, isCopied, error };
+    return {
+        copy,
+        isCopied,
+        error,
+        errorMessage: failureMessage,
+        lastCopiedText,
+    };
 }
