@@ -166,3 +166,126 @@ fn test_timestamp_ordering_across_boundaries() {
     assert_eq!(order.get(0).unwrap(), user_zero);
     assert_eq!(order.get(1).unwrap(), user_max);
 }
+
+// ---------------------------------------------------------------------------
+// Read-only operation tests: empty registry state
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_reads_on_empty_registry() {
+    let (env, admin, user) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    client.initialize(&admin);
+
+    // No registrations yet: the registration order is empty.
+    let order = client.get_registration_order();
+    assert_eq!(order.len(), 0);
+
+    // An unknown address is not registered.
+    assert!(!client.is_registered(&user));
+
+    // No TEE hashes or providers have been added.
+    assert_eq!(client.get_tee_hashes().len(), 0);
+    assert_eq!(client.get_providers().len(), 0);
+}
+
+#[test]
+fn test_reads_on_uninitialized_registry() {
+    let (env, _admin, user) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    // Reads on a fresh contract must not panic and must report empty state.
+    assert!(!client.is_registered(&user));
+    assert_eq!(client.get_registration_order().len(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Read-only operation tests: populated registry state
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_reads_after_register() {
+    let (env, admin, user) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    client.initialize(&admin);
+    client.register(&user);
+
+    assert!(client.is_registered(&user));
+
+    let order = client.get_registration_order();
+    assert_eq!(order.len(), 1);
+    assert_eq!(order.get(0).unwrap(), user);
+}
+
+#[test]
+fn test_reads_after_add_tee_hash() {
+    let (env, admin, _user) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    client.initialize(&admin);
+
+    let hash = BytesN::from_array(&env, &[7u8; 32]);
+    client.add_tee_hash(&hash);
+
+    let hashes = client.get_tee_hashes();
+    assert_eq!(hashes.len(), 1);
+    assert_eq!(hashes.get(0).unwrap(), hash);
+}
+
+#[test]
+fn test_reads_after_add_provider() {
+    let (env, admin, _user) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    client.initialize(&admin);
+
+    let provider = Address::generate(&env);
+    client.add_provider(&provider);
+
+    let providers = client.get_providers();
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers.get(0).unwrap(), provider);
+}
+
+#[test]
+fn test_reads_after_application_review() {
+    let (env, admin, applicant) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    client.initialize(&admin);
+
+    let app_id = client.submit_application(&applicant);
+    assert_eq!(client.get_application_status(&app_id), ApplicationStatus::Pending);
+
+    client.review_application(&app_id, &true);
+    assert_eq!(client.get_application_status(&app_id), ApplicationStatus::Approved);
+}
+
+// ---------------------------------------------------------------------------
+// Read-only operation tests: unavailable records
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_reads_for_unavailable_records() {
+    let (env, admin, user) = setup_env();
+    let contract_id = env.register_contract(None, Registry);
+    let client = RegistryClient::new(&env, &contract_id);
+
+    client.initialize(&admin);
+
+    // Unknown address: not registered, no timestamp recorded.
+    assert!(!client.is_registered(&user));
+    assert_eq!(client.get_timestamp(&user), 0);
+
+    // Unknown application id: status lookup reports not found.
+    let unknown_id: u64 = 999;
+    assert_eq!(client.get_application_status(&unknown_id), ApplicationStatus::NotFound);
+}

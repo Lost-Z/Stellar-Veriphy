@@ -160,6 +160,43 @@ Releases that include schema changes or indexed data migrations must attach the 
 
 Link the completed checklist in the release notes and follow the deployment procedures in [DEPLOYMENT.md](DEPLOYMENT.md).
 
+## Contract release checklist
+
+Use this checklist before shipping any contract revision. Every item must be checked and its evidence attached to the release notes or the linked pull request before the release is promoted.
+
+### Verification
+
+- [ ] **Cargo tests pass** — run `cargo test` for the affected contract crates and attach the CI run link.
+- [ ] **Contract smoke tests pass** — run `scripts/contracts-smoke.sh` and attach the CI run link or terminal output.
+- [ ] **Contract read-only tests pass** — run the contract read-only test suite and attach the CI run link.
+- [ ] **Deployment verification passes** — run `scripts/verify-deployment.sh` against the target network and attach its output.
+
+### Address records
+
+- [ ] **Deployment log updated** — add an entry for the new contract revision to the deployment log, including network, contract ID, revision/commit, and date.
+- [ ] **Per-network contract IDs validated** — run `scripts/validate-contract-deploy-config.mjs` and attach the output confirming all configured contract IDs match the deployed addresses.
+
+### Release notes
+
+- [ ] **Release notes drafted** — include the contract revision, affected contract IDs per network, breaking changes, migration steps (if any), and links to the evidence artifacts below.
+- [ ] **Evidence linked** — link the CI runs, `scripts/verify-deployment.sh` output, and deployment log entries in the release notes.
+
+### Approvals
+
+- [ ] **Contract maintainer approval** — a contract maintainer has reviewed the diff and the evidence above.
+- [ ] **Operations approval** — an operations reviewer has confirmed the address records and deployment verification output.
+- [ ] **Security approval (if applicable)** — required when the revision changes access control, upgrade authority, or verification logic.
+
+### Evidence artifacts
+
+Attach or link the following so reviewers can identify them:
+
+- CI run URLs for cargo tests, `scripts/contracts-smoke.sh`, and contract read-only tests
+- Output of `scripts/verify-deployment.sh`
+- Output of `scripts/validate-contract-deploy-config.mjs`
+- Deployment log entry (commit or PR link)
+- Reviewer approval links (PR reviews or signed-off checklist)
+
 ## Branches
 
 - **main**: Production-ready releases

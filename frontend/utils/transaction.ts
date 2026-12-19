@@ -1,4 +1,4 @@
-export type TransactionStatus = "PENDING" | "CONFIRMED" | "FAILED" | "TIMEOUT";
+export type TransactionStatus = "PENDING" | "CONFIRMED" | "FAILED" | "TIMEOUT" | "REPLACED";
 
 const HORIZON_URL = "https://horizon.stellar.org";
 const DEFAULT_POLL_INTERVAL_MS = 3000;
@@ -17,6 +17,10 @@ export async function fetchTransactionStatus(txHash: string): Promise<Transactio
     }
 
     const data = await response.json();
+
+    if (data.replaced_by || data.replaced === true || data.status === "replaced") {
+      return "REPLACED";
+    }
 
     if (data.successful === false) {
       return "FAILED";
@@ -99,9 +103,10 @@ export function describeTransactionStatus(status: TransactionStatus): Transactio
     case "PENDING":
       return {
         label: "Pending",
-        description: "Your transaction was submitted and is waiting to be included in a ledger.",
+        description:
+          "Your transaction was submitted and is waiting to be included in a ledger. It is not final yet.",
         nextStep:
-          "This usually takes a few seconds. You can keep this page open; the status updates automatically.",
+          "This usually takes a few seconds and is not final until confirmed. You can keep this page open; the status updates automatically. If it takes longer than expected, check the transaction on the explorer rather than resubmitting it.",
         tone: "info",
         isFinal: false,
       };
@@ -125,11 +130,21 @@ export function describeTransactionStatus(status: TransactionStatus): Transactio
       return {
         label: "Still pending",
         description:
-          "We have not seen a final result yet. The network may be slow, or the transaction has not reached it.",
+          "We have not seen a final result yet, so this transaction is not final. The network may be slow, or the transaction has not reached it.",
         nextStep:
           "Check the transaction on the explorer, or retry the status check. Do not submit the transaction again, because the original may still apply and a second copy could be a duplicate.",
         tone: "warning",
         isFinal: false,
+      };
+    case "REPLACED":
+      return {
+        label: "Replaced",
+        description:
+          "This transaction was superseded by another transaction and will not be applied on the ledger.",
+        nextStep:
+          "Review the replacement transaction on the explorer to confirm the outcome. If you still need this action, submit a new transaction.",
+        tone: "warning",
+        isFinal: true,
       };
   }
 }

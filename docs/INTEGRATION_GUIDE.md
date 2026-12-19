@@ -240,7 +240,41 @@ validated against the client and runtime versions below.
 Webhook consumers should also review the delivery and retry guarantees in
 [`docs/registry_events.md`](registry_events.md#webhook-delivery-and-retry-guarantees).
 
-## 11. Production Checklist
+## 11. Decode Registry Contract Events
+
+A small, maintained example for decoding supported registry events lives at
+[`scripts/contract-event-decode-example.mjs`](../scripts/contract-event-decode-example.mjs).
+It uses the documented registry event names and the Soroban event payload shape
+(`topics` plus base64 `value` XDR) so you can adapt it to your own indexer.
+
+Run it against a JSON file of events:
+
+```bash
+node scripts/contract-event-decode-example.mjs path/to/events.json
+```
+
+The input file is a JSON array of event objects, each with `topics` (an array of
+strings or base64 XDR values) and `value` (base64 XDR):
+
+```json
+[
+  {
+    "topics": ["registry", "certificate_minted"],
+    "value": "AAAA..."
+  }
+]
+```
+
+Supported registry event names are the ones documented in
+[`docs/registry_events.md`](registry_events.md): `certificate_minted`,
+`certificate_revoked`, `certificate_updated`, `provider_registered`,
+`provider_suspended`, and `provider_reactivated`. Unknown event names are
+reported as unsupported rather than silently ignored.
+
+This example is exercised by the repository checks, so it stays in sync with the
+documented event names.
+
+## 12. Production Checklist
 
 - Pin deployed contract IDs per network in configuration.
 - Log request IDs and certificate IDs together.

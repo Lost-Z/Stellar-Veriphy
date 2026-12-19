@@ -213,6 +213,73 @@ stellar contract invoke --id $REGISTRY_ID --network testnet --source admin -- \
   add_tee_hash --code-hash 7c9e6f3a...
 ```
 
+### Registry Read-Only Operations
+
+The registry exposes a set of public, non-mutating read functions. They require
+no authorization and never write storage. Their results are deterministic for a
+given ledger state, and the contract tests assert the following interface
+contract for three representative states: an **empty** registry (nothing
+registered yet), a **populated** registry (records written by the admin-gated
+mutators), and an **unavailable record** (a well-formed identifier that has no
+stored record).
+
+| Function                       | Empty registry state                          | Populated state                                                        | Unavailable / missing record                                        |
+| ------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `get_admin`                    | `None`                                        | `Some(admin)`                                                          | N/A — single global value, never keyed by an identifier.            |
+| `is_tee_hash_approved`         | `false` for any hash                          | `true` for a registered, non-deprecated hash; `false` otherwise        | `false` — unknown hashes are never approved.                        |
+| `is_tee_hash_near_expiry`      | `false` for any hash                          | `true` only while the hash is inside its warning window               | `false` — unknown hashes are never near expiry.                     |
+| `get_tee_hash_migration`       | `None` for any hash                           | `Some(new_hash)` after `rotate_tee_hash`; `None` if never rotated      | `None` — unknown hashes have no migration mapping.                  |
+| `get_tee_hash_version`         | `Err(Error::...)` for any hash                | `Ok(TeeHashVersionInfo)` for a versioned hash                          | `Err(Error::...)` — unknown hashes return a typed error.            |
+| `get_tee_hashes_by_version`    | `Vec::new()` (empty vector)                   | Hashes registered with that version, in registration order             | `Vec::new()` — unknown versions yield an empty vector.              |
+| `get_tee_hash_version_history` | `Vec::new()` (empty vector)                   | All version records, in registration order                             | N/A — not keyed by an identifier.                                   |
+| `is_provider`                  | `false` for any key                           | `true` for a registered provider key; `false` after `finalize_removal` | `false` — unknown keys are not providers.                           |
+| `get_provider_info`            | `None` for any key                            | `Some(ProviderInfo)` with the stored tier and lifecycle metadata       | `None` — unknown keys have no provider info.                        |
+| `get_providers_by_tier`        | `Vec::new()` (empty vector)                   | Registered provider keys in that tier, in registration order           | `Vec::new()` — a tier with no providers yields an empty vector.     |
+| `can_accept_new_requests`      | `false` for any key                           | `true` for an active provider with capacity; `false` while deactivated | `false` — unknown keys cannot accept requests.                      |
+| `get_application`              | `None` for any id                             | `Some(ProviderApplication)` for a submitted application                | `None` — unknown application ids return `None`.                     |
+| `get_provider_reputation`      | `Err(Error::...)` for any key                 | `Ok(ProviderReputation)` for a provider with recorded results          | `Err(Error::...)` — unknown keys return a typed error.              |
+| `get_providers_by_min_reputation` | `Vec::new()` (empty vector)                | Provider keys meeting the threshold, in registration order             | `Vec::new()` — no qualifying providers yields an empty vector.      |
+| `get_provider_regions`         | `Vec::new()` (empty vector)                   | Regions assigned to the provider, in assignment order                  | `Vec::new()` — unknown keys have no regions.                        |
+| `get_providers_by_region`      | `Vec::new()` (empty vector)                   | Provider keys registered in that region, in registration order         | `Vec::new()` — a region with no providers yields an empty vector.   |
+| `get_provider_capacity`        | `Err(Error::...)` for any key                 | `Ok(ProviderCapacity)` with `max_concurrent` and active count          | `Err(Error::...)` — unknown keys return a typed error.              |
+| `has_capacity`                 | `false` for any key                           | `true` when active requests are below `max_concurrent`                | `false` — unknown keys have no capacity.                            |
+| `get_provider_specializations` | `Vec::new()` (empty vector)                   | Specializations assigned to the provider, in assignment order          | `Vec::new()` — unknown keys have no specializations.                |
+| `get_providers_by_specialization` | `Vec::new()` (empty vector)                | Provider keys with that specialization, in registration order          | `Vec::new()` — a specialization with no providers yields an empty vector. |
+| `is_blacklisted`               | `false` for any key                           | `true` while blacklisted; `false` after `whitelist_provider`           | `false` — unknown keys are not blacklisted.                         |
+| `get_blacklist_entry`          | `Err(Error::...)` for any key                 | `Ok(BlacklistEntry)` with the stored reason code                       | `Err(Error::...)` — unknown keys return a typed error.              |
+| `is_provider_authorized`       | `Ok(false)` for any key                       | `Ok(true)` when registered and not blacklisted; `Ok(false)` otherwise  | `Ok(false)` — unknown keys are not authorized.                      |
+| `get_multisig_threshold`       | `0` (or the initialized default)              | The configured threshold                                               | N/A — not keyed by an identifier.                                   |
+| `get_proposal`                 | `None` for any id                             | `Some(Proposal)` for a created proposal                                | `None` — unknown proposal ids return `None`.                        |
+| `get_proposal_approvals`       | `Vec::new()` (empty vector)                   | Approver addresses, in approval order                                  | `Vec::new()` — unknown proposal ids have no approvals.              |
+| `get_cert_ref`                 | `Err(Error::...)` for any hash                | `Ok(TeeHashCertRef)` for a hash with an attached certificate reference | `Err(Error::...)` — unknown hashes return a typed error.            |
+| `get_tee_hash_with_cert`       | `(false, None)` for any hash                  | `(true, Some(TeeHashCertRef))` for an approved hash with a reference    | `(false, None)` — unknown hashes are neither approved nor certified. |
+| `validate_cert_expiration`     | `Err(Error::...)` for any hash                | `Ok(true)` while the certificate reference is valid; `Ok(false)` once expired | `Err(Error::...)` — unknown hashes return a typed error.     |
+
+#### Read-only contract notes
+
+- **Boolean predicates never error.** `is_tee_hash_approved`, `is_provider`,
+  `is_blacklisted`, `is_provider_authorized`, `has_capacity`, and
+  `can_accept_new_requests` return a boolean for any well-formed key. Unknown
+  keys always yield `false` (or `Ok(false)` for `is_provider_authorized`), so
+  callers can treat them as total predicates.
+- **Optional lookups return `None`.** `get_provider_info`, `get_application`,
+  `get_proposal`, `get_tee_hash_migration`, and `get_admin` return `Option<T>`
+  and never panic on a missing identifier.
+- **List queries return empty vectors.** `get_providers_by_tier`,
+  `get_providers_by_region`, `get_providers_by_specialization`,
+  `get_providers_by_min_reputation`, `get_provider_regions`,
+  `get_provider_specializations`, `get_proposal_approvals`,
+  `get_tee_hashes_by_version`, and `get_tee_hash_version_history` return an
+  empty `Vec` when no records match, rather than an error.
+- **Typed-error lookups.** `get_provider_reputation`, `get_provider_capacity`,
+  `get_blacklist_entry`, `get_tee_hash_version`, `get_cert_ref`, and
+  `validate_cert_expiration` return `Result<T, Error>`; a missing record is
+  reported as `Err(Error::...)` and must be handled with the generated client's
+  `try_*` methods.
+- **Ordering is stable.** List queries return records in registration or
+  assignment order, so repeated reads against an unchanged ledger produce
+  identical vectors.
+
 ## Attestation Witness Verification & Trusted Key Configuration
 
 Attestations are accepted only after the witness signature and the trusted key
