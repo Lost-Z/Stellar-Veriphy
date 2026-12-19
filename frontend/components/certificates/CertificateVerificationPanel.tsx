@@ -14,7 +14,6 @@
  */
 
 import { useState, useCallback, useEffect } from "react";
-import { useCallback, useState } from "react";
 
 import { CertificateCardSkeleton } from "@/components/ui/Skeleton";
 import { recordVerificationEvent } from "@/lib/verificationHistory";
@@ -60,6 +59,15 @@ interface CertificateVerificationPanelProps {
 
 export function CertificateVerificationPanel({ initialCertificateId }: CertificateVerificationPanelProps = {}) {
   const [lookupState, setLookupState] = useState<LookupState>({ status: "idle" });
+  const [locale, setLocale] = useState<string>(() =>
+    typeof navigator !== "undefined" && navigator.language ? navigator.language : "en-US"
+  );
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && document.documentElement.lang) {
+      setLocale(document.documentElement.lang);
+    }
+  }, []);
   const [generatedCode, setGeneratedCode] = useState<string | null>(null);
   const [historyEvents, setHistoryEvents] = useState<HistoryEvent[]>([]);
 
@@ -247,7 +255,7 @@ export function CertificateVerificationPanel({ initialCertificateId }: Certifica
             <p className="text-sm text-gray-600 dark:text-gray-400">
               Found{" "}
               <span className="font-semibold text-gray-900 dark:text-white">
-                {lookupState.result.total}
+                {lookupState.result.total.toLocaleString(locale)}
               </span>{" "}
               certificate(s)
             </p>
@@ -279,7 +287,7 @@ export function CertificateVerificationPanel({ initialCertificateId }: Certifica
                     </p>
                   </div>
                   <time className="text-xs text-gray-400 dark:text-gray-500">
-                    {new Date(cert.timestamp * 1000).toLocaleDateString()}
+                    {new Date(cert.timestamp * 1000).toLocaleDateString(locale)}
                   </time>
                 </div>
               </div>

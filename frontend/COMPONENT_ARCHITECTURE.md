@@ -8,17 +8,60 @@ Components are organized into a hierarchical structure based on the atomic desig
 
 ```
 components/
-├── atoms/           # Basic building blocks (buttons, inputs, badges)
-├── molecules/       # Simple combinations of atoms (forms, cards)
-├── organisms/       # Complex combinations (headers, sidebars)
+├── atoms/           # Shared primitives (buttons, inputs, badges)
+├── molecules/       # Shared primitives composed from atoms (forms, cards)
+├── organisms/       # Shared composite components (headers, sidebars)
 ├── templates/       # Page-level layouts
-├── features/        # Feature-specific components
+├── features/        # Feature-specific component groups
 └── utilities/       # Helper and provider components
 ```
+
+## Component Ownership Boundaries
+
+Every component in the codebase belongs to exactly one of three ownership tiers. Use this table to decide where a component lives and who is responsible for it.
+
+| Tier | Locations | Owner | Purpose |
+| --- | --- | --- | --- |
+| **Shared primitives** | `components/atoms/`, `components/molecules/` | Frontend platform (shared UI) | Generic, domain-agnostic building blocks reused across multiple features. No knowledge of certificates, wallets, manifests, or other feature domains. |
+| **Shared composite components** | `components/organisms/`, `components/templates/` | Frontend platform (shared UI) | Reusable page sections and layouts composed from primitives. May coordinate data fetching and application logic, but must remain feature-agnostic and be consumed by more than one feature or route. |
+| **Feature-specific components** | `components/features/<feature>/` | The owning feature team | Components that exist to serve a single feature domain (e.g. `certificates`, `batch`, `wallet`, `manifest`). They may freely import shared primitives and composites, but shared tiers must never import from `features/`. |
+
+### Rules of thumb
+
+- **Shared primitives** (`atoms/`, `molecules/`) must not import from `organisms/`, `templates/`, or `features/`.
+- **Shared composites** (`organisms/`, `templates/`) may import from `atoms/` and `molecules/`, but not from `features/`.
+- **Feature components** may import from any shared tier, and from sibling files within the same feature folder, but not from another feature's folder. Cross-feature reuse is a signal to promote the component.
+- **Utilities** (`components/utils/`) are cross-cutting providers and helpers; they may be imported by any tier but should not depend on feature components.
+
+### When to promote a component into shared primitives
+
+Promote a feature component into `atoms/`, `molecules/`, or `organisms/` when **all** of the following are true:
+
+1. It is used by **two or more features** (or is clearly generic enough to be).
+2. It contains **no feature-specific imports**, types, or domain vocabulary (e.g. no `Certificate`, `Wallet`, `Manifest` types).
+3. Its props can be expressed in generic terms, with feature-specific behavior injected via props, children, or render callbacks.
+4. It has tests and documented props.
+
+If only some criteria hold, keep the component in the feature folder and extract the generic part into a shared primitive instead. When promoting:
+
+1. Move the file into the appropriate shared tier and add it to that tier's `index.ts` barrel export.
+2. Replace feature-specific types with generic props.
+3. Update all imports to use the barrel export (see [Import Conventions](#import-conventions)).
+4. Add or move tests alongside the component.
+
+### Usage guidance
+
+- **Prefer shared primitives first.** Before writing a new component, check `components/atoms/index.ts` and `components/molecules/index.ts` for an existing primitive.
+- **Compose, don't fork.** If a shared primitive is close but not exact, extend it with props or wrap it in a molecule/organism rather than copying it into a feature folder.
+- **Keep feature folders self-contained.** Feature components should be imported through their feature `index.ts` barrel, e.g. `@/components/features/certificates`.
+- **Barrel exports are the public API.** Each tier and each feature folder exposes its components via `index.ts`; treat those exports as the contract other code depends on.
+- **Reference this document** (`frontend/COMPONENT_ARCHITECTURE.md`) when adding new components, and update the relevant tier's `index.ts` and the examples below so the documented categories stay aligned with the barrel exports.
 
 ## Directory Structure
 
 ### 1. Atoms (`components/atoms/`)
+
+**Ownership tier:** Shared primitives.
 
 The smallest, most reusable components. These are pure presentational components with no dependencies on business logic.
 
@@ -41,6 +84,8 @@ The smallest, most reusable components. These are pure presentational components
 
 ### 2. Molecules (`components/molecules/`)
 
+**Ownership tier:** Shared primitives.
+
 Combinations of atoms that form simple, functional units. Still largely presentational but may contain simple local state.
 
 **Examples:**
@@ -60,6 +105,8 @@ Combinations of atoms that form simple, functional units. Still largely presenta
 - Document expected prop shapes clearly
 
 ### 3. Organisms (`components/organisms/`)
+
+**Ownership tier:** Shared composite components.
 
 Complex combinations of molecules and atoms. These form logical sections of a page and often contain application logic.
 
@@ -81,6 +128,8 @@ Complex combinations of molecules and atoms. These form logical sections of a pa
 
 ### 4. Templates (`components/templates/`)
 
+**Ownership tier:** Shared composite components.
+
 Page-level layouts that compose organisms into complete page structures. These typically don't render directly but are composed in page routes.
 
 **Examples:**
@@ -98,6 +147,8 @@ Page-level layouts that compose organisms into complete page structures. These t
 - Keep layout concerns separate from business logic
 
 ### 5. Features (`components/features/`)
+
+**Ownership tier:** Feature-specific components.
 
 Feature-specific component collections organized by feature domain. These house all components for a particular feature.
 
@@ -133,6 +184,8 @@ features/
 - Features may import from atoms/molecules/organisms
 
 ### 6. Utilities (`components/utils/`)
+
+**Ownership tier:** Cross-cutting support (shared by all tiers).
 
 Provider components, helpers, and utilities that support the component hierarchy.
 
@@ -312,6 +365,27 @@ export { CertificateCard, type CertificateCardProps } from "./CertificateCard";
 export { StatusIndicator } from "./StatusIndicator";
 export { FormGroup, type FormGroupProps } from "./FormGroup";
 ```
+
+**components/organisms/index.ts:**
+
+```typescript
+export { CertificateSearchPanel } from "./CertificateSearchPanel";
+export { WalletConnector } from "./WalletConnector";
+export { VerificationHeader } from "./VerificationHeader";
+export { CertificateDetailView } from "./CertificateDetailView";
+export { TransactionHistory } from "./TransactionHistory";
+```
+
+**components/features/<feature>/index.ts:**
+
+```typescript
+// components/features/certificates/index.ts
+export { CertificateLookup } from "./CertificateLookup";
+export { CertificateVerifier } from "./CertificateVerifier";
+export { CertificateExporter } from "./CertificateExporter";
+```
+
+> **Note:** The barrel exports above are the source of truth for the documented categories. When you add, rename, or promote a component, update the matching `index.ts` and the corresponding section of this document (`frontend/COMPONENT_ARCHITECTURE.md`) in the same change.
 
 ## Component Testing
 
@@ -508,3 +582,9 @@ export function Button({
 4. **Testability** - Smaller components are easier to test
 5. **Onboarding** - New developers understand structure quickly
 6. **Documentation** - Clear naming and organization self-document code
+7. **Clear ownership** - Shared primitives, shared composites, and feature components have explicit boundaries and owners
+
+## Related Documentation
+
+- [Component Architecture Reference](./COMPONENT_ARCHITECTURE.md) — this document; the canonical reference for component categories, ownership boundaries, and barrel exports.
+- [Frontend README](./README.md) — setup, scripts, and general frontend conventions.

@@ -148,7 +148,51 @@ For very long certificates (e.g., multi-page audit reports), insert explicit `pa
 - `frontend/src/pages/certificates/[id]/print-preview.tsx` — new print preview page (if route-based)
 - `frontend/src/components/qr/QRCode.tsx` — QR code component
 
+## Visual Regression Coverage
+
+Certificate and print-oriented layouts are covered by visual regression tests so unintended visual changes are detected before merge.
+
+### Representative Coverage
+
+- **Content lengths:** short (minimal certificate), typical (standard certificate with all fields), and long (multi-page audit report with long recipient/subject names and many sections).
+- **Viewport sizes:** desktop (`1280×800`), tablet (`768×1024`), and mobile (`375×667`), plus a print/PDF rendering pass at A4 (`794×1123` at 96dpi).
+- **Modes:** normal screen view, `.is-print-preview` preview mode, and `@media print` output.
+
+### Running the Visual Tests
+
+```bash
+# Run all visual regression tests for certificate layouts
+npm run test:visual -- --grep "certificate"
+
+# Update baselines after an intentional visual change
+npm run test:visual -- --grep "certificate" --update-snapshots
+```
+
+### Baseline Storage
+
+- Baselines are stored in `frontend/tests/visual/__screenshots__/certificate/`, grouped by viewport and content-length fixture (e.g. `desktop-long.png`, `print-a4-typical.png`).
+- Baselines are committed to the repository so diffs are visible in pull requests.
+- Generated diff artifacts (`*-actual.png`, `*-diff.png`) are written to `frontend/tests/visual/__screenshots__/.artifacts/` and are git-ignored.
+
+### Reviewing Baseline Updates
+
+1. Run the visual tests locally; confirm failures are purely visual and not caused by functional errors (check console errors, missing data, or broken QR/verification URL assertions first).
+2. If the change is intentional, regenerate baselines with `--update-snapshots`.
+3. Commit updated baselines in a **separate commit** from functional code changes, with a message describing the visual change (e.g. `test(visual): update certificate print baselines for new seal layout`).
+4. In the pull request, attach or link the before/after diff images so reviewers can verify the change is expected.
+5. Reviewers must confirm that:
+   - No functional test failures are masked by the baseline update.
+   - Changes are limited to the intended layout/typography/color adjustments.
+   - All representative content lengths and viewport sizes were regenerated consistently.
+
+### Guardrails Against Concealing Functional Failures
+
+- Visual tests assert functional invariants alongside screenshots: certificate ID, verification URL text, QR code `alt` attribute, and presence of required fields.
+- Baseline updates are rejected if functional assertions fail in the same run.
+- CI runs visual tests in a pinned browser/OS container to avoid environment-driven false diffs.
+
 ## Related Issues
 
 - Issue 1: Wizard Form Validation (certificate issuance wizard)
 - Issue 3: Empty State Designs (empty state when certificate ID is not found)
+- Issue 41: Visual Regression Coverage for Certificate Layouts

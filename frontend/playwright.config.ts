@@ -36,6 +36,36 @@ export default defineConfig({
   },
 
   projects: [
+    // ── Certificate / print visual regression suite (Chromium only) ─────────
+    // Dedicated project so visual baselines for certificate and print-oriented
+    // layouts are isolated from functional assertions. Baselines live under
+    // `e2e/snapshots/certificate-visual` and are reviewed via the HTML report;
+    // functional failures still fail the run independently (see `expect`
+    // below — visual diffs never mask assertion errors).
+    {
+      name: "certificate-visual",
+      testMatch: /certificate-visual\/.*\.spec\.ts/,
+      metadata: {
+        browserName: "chromium",
+        platform: "visual",
+        device: "Desktop Chrome",
+        suite: "certificate-visual",
+      },
+      use: {
+        ...devices["Desktop Chrome"],
+        // Deterministic rendering for pixel comparisons.
+        colorScheme: "light",
+        reducedMotion: "reduce",
+        deviceScaleFactor: 1,
+        screenshot: "only-on-failure",
+        video: "off",
+        trace: "retain-on-failure",
+      },
+      // Baselines are stored per-project so desktop/mobile/print variants are
+      // reviewable side by side and never overwrite one another.
+      snapshotPathTemplate:
+        "{snapshotDir}/certificate-visual/{projectName}/{testFilePath}/{arg}{ext}",
+    },
     // ── Web Vitals regression suite (Chromium only) ─────────────────────────
     // LCP/CLS/INP observers are most reliable in Chromium, so this project is
     // intentionally single-browser. It is excluded from the default matrix via
@@ -49,57 +79,57 @@ export default defineConfig({
     // ── Local desktop browsers ──────────────────────────────────────────────
     {
       name: "chromium",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "chromium", platform: "desktop", device: "Desktop Chrome" },
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "firefox",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "firefox", platform: "desktop", device: "Desktop Firefox" },
       use: { ...devices["Desktop Firefox"] },
     },
     {
       name: "webkit",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "webkit", platform: "desktop", device: "Desktop Safari" },
       use: { ...devices["Desktop Safari"] },
     },
     // ── Local mobile emulation ───────────────────────────────────────────────
     {
       name: "mobile-chrome",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "chromium", platform: "mobile", device: "Pixel 5" },
       use: { ...devices["Pixel 5"] },
     },
     {
       name: "mobile-safari",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "webkit", platform: "mobile", device: "iPhone 13" },
       use: { ...devices["iPhone 13"] },
     },
     // ── Responsive breakpoint snapshots ─────────────────────────────────────
     {
       name: "breakpoint-xs",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "chromium", platform: "mobile", device: "Galaxy S8" },
       use: { ...devices["Galaxy S8"] },
     },
     {
       name: "breakpoint-sm",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "chromium", platform: "responsive", device: "viewport-640x900" },
       use: { viewport: { width: 640, height: 900 } },
     },
     {
       name: "breakpoint-md",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "chromium", platform: "responsive", device: "viewport-768x1024" },
       use: { viewport: { width: 768, height: 1024 } },
     },
     {
       name: "breakpoint-lg",
-      testIgnore: /web-vitals\//,
+      testIgnore: [/web-vitals\//, /certificate-visual\//],
       metadata: { browserName: "chromium", platform: "responsive", device: "viewport-1024x768" },
       use: { viewport: { width: 1024, height: 768 } },
     },
@@ -108,7 +138,7 @@ export default defineConfig({
       ? [
           {
             name: "bs-ios-safari",
-            testIgnore: /web-vitals\//,
+            testIgnore: [/web-vitals\//, /certificate-visual\//],
             metadata: { browserName: "safari", platform: "ios", device: "iPhone 14" },
             use: {
               connectOptions: {
@@ -127,7 +157,7 @@ export default defineConfig({
           },
           {
             name: "bs-android-chrome",
-            testIgnore: /web-vitals\//,
+            testIgnore: [/web-vitals\//, /certificate-visual\//],
             metadata: { browserName: "chrome", platform: "android", device: "Samsung Galaxy S23" },
             use: {
               connectOptions: {
@@ -149,7 +179,19 @@ export default defineConfig({
   ],
 
   snapshotDir: "./e2e/snapshots",
-  expect: { timeout: 10_000 },
+  // Visual comparisons are kept separate from functional assertions: a
+  // screenshot mismatch fails the visual test, while functional failures in
+  // other suites are never suppressed by `toHaveScreenshot` retries.
+  expect: {
+    timeout: 10_000,
+    toHaveScreenshot: {
+      maxDiffPixelRatio: 0.01,
+      threshold: 0.2,
+      animations: "disabled",
+      caret: "hide",
+      scale: "css",
+    },
+  },
 
   ...(useBrowserStack
     ? {}

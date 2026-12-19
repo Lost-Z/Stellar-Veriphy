@@ -1,3 +1,17 @@
+/**
+ * Certificates feature barrel export.
+ *
+ * Ownership: these components are feature-specific to certificate verification
+ * and issuance (lookup, result display, QR sharing, history, regeneration,
+ * verification, and watermarking). They are NOT shared primitives — do not
+ * import them from unrelated features. Shared primitives live in
+ * `frontend/components/ui` (or the shared primitives directory).
+ *
+ * See the component architecture reference for ownership boundaries and
+ * guidance on distinguishing shared primitives from feature-specific
+ * components: `frontend/COMPONENT_ARCHITECTURE.md`.
+ */
+
 export { CertificateGallery } from "./CertificateGallery";
 export type { HistoryEvent } from "./CertificateHistoryTimeline";
 export { CertificateHistoryTimeline, generateMockHistory } from "./CertificateHistoryTimeline";
